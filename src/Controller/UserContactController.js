@@ -166,7 +166,7 @@ const getSingleContact = async (req, res) => {
     );
 
     const response = await axios.get(
-      `https://user-api-iota-six.vercel.app/contact/getcontact/${id}`
+      `https://event-userbackend.vercel.app/contact/getcontact/${id}`
     );
 
     console.log(
@@ -264,7 +264,7 @@ const replyToUser = async (req, res) => {
     // -------------------------------------------------
 
     const response = await axios.get(
-      `https://user-api-iota-six.vercel.app/contact/getcontact/${id}`
+      `https://event-userbackend.vercel.app/contact/getcontact/${id}`
     );
 
     console.log(
