@@ -7,6 +7,7 @@ const {
 } = require(
   "../Controller/UserActivityController"
 );
+const requireAdmin = require("../Middleware/adminAuth");
 
 // =====================================================
 // GET USER LOGIN DETAILS
@@ -14,6 +15,7 @@ const {
 
 router.get(
   "/users",
+  requireAdmin,
   getUserLoginDetails
 );
 

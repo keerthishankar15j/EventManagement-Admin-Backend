@@ -7,6 +7,7 @@ const {
   getSingleOrganizationRequest,
   updateOrganizationRequestStatus,
 } = require("../Controller/OrganizationController");
+const requireAdmin = require("../Middleware/adminAuth");
 
 // =====================================================
 // GET ALL ORGANIZER REQUESTS
@@ -26,6 +27,7 @@ router.get(
 
 router.get(
   "/requests",
+  requireAdmin,
   getOrganizationRequests
 );
 
@@ -36,6 +38,7 @@ router.get(
 
 router.get(
   "/requests/:id",
+  requireAdmin,
   getSingleOrganizationRequest
 );
 
@@ -46,6 +49,7 @@ router.get(
 
 router.put(
   "/requests/:id/status",
+  requireAdmin,
   updateOrganizationRequestStatus
 );
 

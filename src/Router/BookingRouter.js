@@ -3,6 +3,7 @@ const express = require("express");
 const AdminBookingModel = require(
   "../Model/AdminBookingModel"
 );
+const requireAdmin = require("../Middleware/adminAuth");
 
 const router = express.Router();
 
@@ -21,7 +22,7 @@ router.get("/test", (req, res) => {
 // GET ALL BOOKINGS
 // =====================================================
 
-router.get("/getbookings", async (req, res) => {
+router.get("/getbookings", requireAdmin, async (req, res) => {
   try {
     console.log(
       "GET /bookings/getbookings"
@@ -61,6 +62,7 @@ router.get("/getbookings", async (req, res) => {
 
 router.get(
   "/getbooking/:id",
+  requireAdmin,
   async (req, res) => {
     try {
       const booking =
@@ -104,6 +106,7 @@ router.get(
 
 router.get(
   "/confirmed",
+  requireAdmin,
   async (req, res) => {
     try {
       const bookings =
@@ -145,6 +148,7 @@ router.get(
 
 router.get(
   "/cancelled",
+  requireAdmin,
   async (req, res) => {
     try {
       const bookings =
@@ -442,6 +446,7 @@ router.post(
 
 router.patch(
   "/status/:id",
+  requireAdmin,
   async (req, res) => {
     try {
       const { status } =
@@ -512,6 +517,7 @@ router.patch(
 
 router.delete(
   "/delete/:id",
+  requireAdmin,
   async (req, res) => {
     try {
       const booking =
