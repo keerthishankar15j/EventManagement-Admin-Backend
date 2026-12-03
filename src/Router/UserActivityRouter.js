@@ -9,8 +9,6 @@ const {
 );
 const requireAdmin = require("../middleware/adminAuth");
 
-const requireAdmin = require("../middleware/adminAuth");
-
 router.use(requireAdmin);
 
 // =====================================================
