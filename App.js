@@ -25,10 +25,6 @@ const OrganizationRouter = require(
   "./src/Router/OrganizationRouter"
 );
 
-const requireAdmin = require(
-  "./src/middleware/adminAuth"
-);
-
 // =====================================================
 // BOOKING ROUTER
 // =====================================================
@@ -37,7 +33,7 @@ const bookingRoutes = require(
   "./src/Router/BookingRouter"
 );
 
-const adminLoginRoutes = require(
+const adminSessionRoutes = require(
   "./src/Router/AdminLoginRouter"
 );
 
@@ -123,8 +119,8 @@ app.use(
   })
 );
 
-// Admin login verifies identity through the authoritative User Backend.
-app.use("/admin", adminLoginRoutes);
+// Admin session validation verifies the User Backend JWT.
+app.use("/admin", adminSessionRoutes);
 
 // =====================================================
 // MONGODB CONNECTION
@@ -215,17 +211,6 @@ app.get(
         error: error.message,
       });
     }
-  }
-);
-
-app.get(
-  "/admin/session",
-  requireAdmin,
-  (req, res) => {
-    return res.status(200).json({
-      success: true,
-      admin: req.admin,
-    });
   }
 );
 

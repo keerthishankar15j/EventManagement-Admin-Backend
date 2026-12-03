@@ -96,7 +96,7 @@ router.post("/create", requireAdmin, upload.single("image"), async (req, res) =>
 // GET ALL EVENTS
 // =====================================================
 
-router.get("/getevents", requireAdmin, async (req, res) => {
+router.get("/getevents", async (req, res) => {
   try {
     const events = await eventModel
       .find()
@@ -329,7 +329,7 @@ router.get("/image/:id", async (req, res) => {
 // GET SINGLE EVENT
 // =====================================================
 
-router.get("/get/:id", requireAdmin, async (req, res) => {
+router.get("/get/:id", async (req, res) => {
   try {
     const event = await eventModel.findById(req.params.id);
 
