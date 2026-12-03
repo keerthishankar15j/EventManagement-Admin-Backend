@@ -2,7 +2,6 @@ const express = require("express");
 const cors = require("cors");
 const path = require("path");
 const mongoose = require("mongoose");
-const requireAdmin = require("./src/middleware/adminAuth");
 
 require("dotenv").config();
 
@@ -115,8 +114,6 @@ app.use(
     limit: "10mb",
   })
 );
-
-app.use(requireAdmin);
 
 // =====================================================
 // MONGODB CONNECTION
