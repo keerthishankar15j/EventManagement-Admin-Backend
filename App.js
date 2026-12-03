@@ -37,6 +37,10 @@ const bookingRoutes = require(
   "./src/Router/BookingRouter"
 );
 
+const adminLoginRoutes = require(
+  "./src/Router/AdminLoginRouter"
+);
+
 // =====================================================
 // APP
 // =====================================================
@@ -118,6 +122,9 @@ app.use(
     limit: "10mb",
   })
 );
+
+// Admin login verifies identity through the authoritative User Backend.
+app.use("/admin", adminLoginRoutes);
 
 // =====================================================
 // MONGODB CONNECTION

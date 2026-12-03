@@ -3,7 +3,6 @@ const jwt = require("jsonwebtoken");
 const requireAdmin = (req, res, next) => {
   const authorization = req.get("authorization") || "";
   const match = /^Bearer\s+([^\s]+)$/i.exec(authorization);
-
   if (!match) {
     return res.status(401).json({
       success: false,
@@ -66,7 +65,6 @@ const requireAdmin = (req, res, next) => {
     email: payload.email,
     role: payload.role,
   };
-
   return next();
 };
 

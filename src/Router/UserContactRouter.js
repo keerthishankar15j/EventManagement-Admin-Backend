@@ -9,6 +9,7 @@ const {
   getSingleContact,
   replyToUser,
 } = require("../Controller/UserContactController");
+const requireAdmin = require("../middleware/adminAuth");
 
 const requireAdmin = require("../middleware/adminAuth");
 
@@ -21,6 +22,7 @@ router.use(requireAdmin);
 
 router.get(
   "/messages",
+  requireAdmin,
   getUserMessages
 );
 
@@ -31,6 +33,7 @@ router.get(
 
 router.get(
   "/contacts",
+  requireAdmin,
   getContactRequests
 );
 
@@ -41,6 +44,7 @@ router.get(
 
 router.get(
   "/messages/:id",
+  requireAdmin,
   getSingleContact
 );
 
@@ -51,6 +55,7 @@ router.get(
 
 router.get(
   "/contacts/:id",
+  requireAdmin,
   getSingleContact
 );
 
@@ -61,6 +66,7 @@ router.get(
 
 router.post(
   "/reply/:id",
+  requireAdmin,
   replyToUser
 );
 

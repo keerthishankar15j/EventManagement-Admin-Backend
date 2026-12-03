@@ -3,6 +3,7 @@ const express = require("express");
 const AdminBookingModel = require(
   "../Model/AdminBookingModel"
 );
+const requireAdmin = require("../middleware/adminAuth");
 
 const requireAdmin = require("../middleware/adminAuth");
 
