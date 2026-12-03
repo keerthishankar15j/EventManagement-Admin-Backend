@@ -10,6 +10,10 @@ const {
   replyToUser,
 } = require("../Controller/UserContactController");
 
+const requireAdmin = require("../middleware/adminAuth");
+
+router.use(requireAdmin);
+
 // =====================================================
 // GET ALL USER MESSAGES
 // GET /user-contact/messages

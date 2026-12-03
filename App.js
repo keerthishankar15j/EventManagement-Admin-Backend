@@ -25,6 +25,10 @@ const OrganizationRouter = require(
   "./src/Router/OrganizationRouter"
 );
 
+const requireAdmin = require(
+  "./src/middleware/adminAuth"
+);
+
 // =====================================================
 // BOOKING ROUTER
 // =====================================================
@@ -204,6 +208,17 @@ app.get(
         error: error.message,
       });
     }
+  }
+);
+
+app.get(
+  "/admin/session",
+  requireAdmin,
+  (req, res) => {
+    return res.status(200).json({
+      success: true,
+      admin: req.admin,
+    });
   }
 );
 

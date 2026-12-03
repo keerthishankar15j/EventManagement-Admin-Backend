@@ -8,6 +8,10 @@ const {
   updateOrganizationRequestStatus,
 } = require("../Controller/OrganizationController");
 
+const requireAdmin = require("../middleware/adminAuth");
+
+router.use(requireAdmin);
+
 // =====================================================
 // GET ALL ORGANIZER REQUESTS
 // GET /organization/requests

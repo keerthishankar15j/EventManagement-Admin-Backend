@@ -4,13 +4,15 @@ const AdminBookingModel = require(
   "../Model/AdminBookingModel"
 );
 
+const requireAdmin = require("../middleware/adminAuth");
+
 const router = express.Router();
 
 // =====================================================
 // TEST
 // =====================================================
 
-router.get("/test", (req, res) => {
+router.get("/test", requireAdmin, (req, res) => {
   return res.status(200).json({
     success: true,
     message: "Booking route is working!",
@@ -21,7 +23,7 @@ router.get("/test", (req, res) => {
 // GET ALL BOOKINGS
 // =====================================================
 
-router.get("/getbookings", async (req, res) => {
+router.get("/getbookings", requireAdmin, async (req, res) => {
   try {
     console.log(
       "GET /bookings/getbookings"
@@ -61,6 +63,7 @@ router.get("/getbookings", async (req, res) => {
 
 router.get(
   "/getbooking/:id",
+  requireAdmin,
   async (req, res) => {
     try {
       const booking =
@@ -104,6 +107,7 @@ router.get(
 
 router.get(
   "/confirmed",
+  requireAdmin,
   async (req, res) => {
     try {
       const bookings =
@@ -145,6 +149,7 @@ router.get(
 
 router.get(
   "/cancelled",
+  requireAdmin,
   async (req, res) => {
     try {
       const bookings =
@@ -442,6 +447,7 @@ router.post(
 
 router.patch(
   "/status/:id",
+  requireAdmin,
   async (req, res) => {
     try {
       const { status } =
@@ -512,6 +518,7 @@ router.patch(
 
 router.delete(
   "/delete/:id",
+  requireAdmin,
   async (req, res) => {
     try {
       const booking =
