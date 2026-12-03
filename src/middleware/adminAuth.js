@@ -10,7 +10,7 @@ const requireAdmin = (req, res, next) => {
     });
   }
 
-  const secret = process.env.USER_BACKEND_JWT_SECRET;
+  const secret = process.env.JWT_SECRET;
   if (!secret) {
     return res.status(503).json({
       success: false,

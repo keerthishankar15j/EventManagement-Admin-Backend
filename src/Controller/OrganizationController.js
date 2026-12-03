@@ -8,8 +8,11 @@ const {
 // USER SIDE ORGANIZER API
 // =====================================================
 
-const ORGANIZER_API =
+const ORGANIZER_REQUESTS_API =
   "https://event-userbackend.vercel.app/organizer-requests";
+
+const ORGANIZER_REQUEST_API =
+  "https://event-userbackend.vercel.app/organizer-requests/getrequest";
 
 // =====================================================
 // GET ALL ORGANIZER REQUESTS
@@ -20,7 +23,7 @@ const getOrganizationRequests = async (req, res) => {
     console.log("Fetching all organizer requests...");
 
     const response = await axios.get(
-      `${ORGANIZER_API}/getrequests`
+      `${ORGANIZER_REQUESTS_API}/getrequests`
     );
 
     console.log(
@@ -92,7 +95,7 @@ const getSingleOrganizationRequest = async (
     );
 
     const response = await axios.get(
-      `${ORGANIZER_API}/getrequest/${id}`
+      `${ORGANIZER_REQUEST_API}/${id}`
     );
 
     console.log(
@@ -209,7 +212,7 @@ const updateOrganizationRequestStatus = async (
     // =================================================
 
     const response = await axios.get(
-      `${ORGANIZER_API}/getrequest/${id}`
+      `${ORGANIZER_REQUEST_API}/${id}`
     );
 
     console.log(

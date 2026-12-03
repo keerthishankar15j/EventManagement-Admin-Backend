@@ -9,17 +9,8 @@ const {
 // FRIEND CONTACT API
 // =====================================================
 
-const getFriendContactApi = () => {
-  const apiUrl = process.env.FRIEND_CONTACT_API_URL;
-
-  if (!apiUrl) {
-    throw new Error(
-      "FRIEND_CONTACT_API_URL is not configured"
-    );
-  }
-
-  return apiUrl;
-};
+const FRIEND_CONTACT_API =
+  "https://event-userbackend.vercel.app/contact/getcontacts";
 
 // =====================================================
 // GET ALL USER MESSAGES
@@ -28,14 +19,12 @@ const getFriendContactApi = () => {
 
 const getUserMessages = async (req, res) => {
   try {
-    const apiUrl = getFriendContactApi();
-
     console.log(
       "Calling Friend Contact API:",
-      apiUrl
+      FRIEND_CONTACT_API
     );
 
-    const response = await axios.get(apiUrl);
+    const response = await axios.get(FRIEND_CONTACT_API);
 
     console.log(
       "Friend Contact API Response:",
@@ -89,14 +78,12 @@ const getUserMessages = async (req, res) => {
 
 const getContactRequests = async (req, res) => {
   try {
-    const apiUrl = getFriendContactApi();
-
     console.log(
       "Calling Friend Contact API:",
-      apiUrl
+      FRIEND_CONTACT_API
     );
 
-    const response = await axios.get(apiUrl);
+    const response = await axios.get(FRIEND_CONTACT_API);
 
     console.log(
       "Friend Contact API Response:",
