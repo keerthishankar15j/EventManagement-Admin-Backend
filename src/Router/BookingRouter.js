@@ -3,7 +3,7 @@ const express = require("express");
 const AdminBookingModel = require(
   "../Model/AdminBookingModel"
 );
-const requireAdmin = require("../Middleware/adminAuth");
+const requireAdmin = require("../middleware/adminAuth");
 
 const router = express.Router();
 

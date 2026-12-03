@@ -9,7 +9,7 @@ const {
   getSingleContact,
   replyToUser,
 } = require("../Controller/UserContactController");
-const requireAdmin = require("../Middleware/adminAuth");
+const requireAdmin = require("../middleware/adminAuth");
 
 // =====================================================
 // GET ALL USER MESSAGES

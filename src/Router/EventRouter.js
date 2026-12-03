@@ -4,7 +4,7 @@ const path = require("path");
 const fs = require("fs");
 
 const eventModel = require("../Model/EventModel");
-const requireAdmin = require("../Middleware/adminAuth");
+const requireAdmin = require("../middleware/adminAuth");
 
 const router = express.Router();
 

@@ -7,7 +7,7 @@ const {
 } = require(
   "../Controller/UserActivityController"
 );
-const requireAdmin = require("../Middleware/adminAuth");
+const requireAdmin = require("../middleware/adminAuth");
 
 // =====================================================
 // GET USER LOGIN DETAILS

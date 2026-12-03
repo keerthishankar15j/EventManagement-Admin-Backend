@@ -1,6 +1,6 @@
 const express = require("express");
 const { adminLogin } = require("../Controller/LoginController");
-const requireAdmin = require("../Middleware/adminAuth");
+const requireAdmin = require("../middleware/adminAuth");
 
 const router = express.Router();
 

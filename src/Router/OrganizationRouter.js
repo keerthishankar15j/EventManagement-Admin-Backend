@@ -7,7 +7,7 @@ const {
   getSingleOrganizationRequest,
   updateOrganizationRequestStatus,
 } = require("../Controller/OrganizationController");
-const requireAdmin = require("../Middleware/adminAuth");
+const requireAdmin = require("../middleware/adminAuth");
 
 // =====================================================
 // GET ALL ORGANIZER REQUESTS
