@@ -34,10 +34,6 @@ const bookingRoutes = require(
   "./src/Router/BookingRouter"
 );
 
-const adminSessionRoutes = require(
-  "./src/Router/AdminLoginRouter"
-);
-
 // =====================================================
 // APP
 // =====================================================
@@ -120,7 +116,6 @@ app.use(
   })
 );
 
-app.use("/admin", adminSessionRoutes);
 app.use(requireAdmin);
 
 // =====================================================
