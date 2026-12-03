@@ -1,21 +1,15 @@
 const mongoose = require("mongoose");
 
 const connectDB = async () => {
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI is not configured");
+  }
 
-    try {
+  if (mongoose.connection.readyState !== 1) {
+    await mongoose.connect(process.env.MONGO_URI);
+  }
 
-        await mongoose.connect(
-            "mongodb+srv://keerthiga:keerthi15j@cluster0.06b7vqp.mongodb.net/?appName=Cluster0"
-        );
-
-        console.log("Database connected!!");
-
-    } catch (error) {
-
-        console.log(error.message);
-
-    }
-
+  return mongoose.connection;
 };
 
 module.exports = connectDB;

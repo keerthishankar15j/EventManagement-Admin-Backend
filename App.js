@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const path = require("path");
 const mongoose = require("mongoose");
-const adminToken = require("./src/middleware/adminToken");
+const requireAdmin = require("./src/middleware/adminAuth");
 
 require("dotenv").config();
 
@@ -32,6 +32,10 @@ const OrganizationRouter = require(
 
 const bookingRoutes = require(
   "./src/Router/BookingRouter"
+);
+
+const adminSessionRoutes = require(
+  "./src/Router/AdminLoginRouter"
 );
 
 // =====================================================
@@ -116,7 +120,8 @@ app.use(
   })
 );
 
-app.use(adminToken);
+app.use("/admin", adminSessionRoutes);
+app.use(requireAdmin);
 
 // =====================================================
 // MONGODB CONNECTION

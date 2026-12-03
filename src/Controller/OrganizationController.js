@@ -9,7 +9,7 @@ const {
 // =====================================================
 
 const ORGANIZER_API =
-  "https://user-api-iota-six.vercel.app/organizer-requests";
+  "https://event-userbackend.vercel.app/organizer-requests";
 
 // =====================================================
 // GET ALL ORGANIZER REQUESTS

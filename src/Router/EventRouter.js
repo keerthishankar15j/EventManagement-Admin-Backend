@@ -4,6 +4,7 @@ const path = require("path");
 const fs = require("fs");
 
 const eventModel = require("../Model/EventModel");
+const requireAdmin = require("../middleware/adminAuth");
 
 const router = express.Router();
 
@@ -31,7 +32,7 @@ const upload = multer({
 // CREATE EVENT
 // =====================================================
 
-router.post("/create", upload.single("image"), async (req, res) => {
+router.post("/create", requireAdmin, upload.single("image"), async (req, res) => {
   try {
     const {
       name,
@@ -363,7 +364,7 @@ router.get("/get/:id", async (req, res) => {
 // UPDATE EVENT
 // =====================================================
 
-router.put("/update/:id", upload.single("image"), async (req, res) => {
+router.put("/update/:id", requireAdmin, upload.single("image"), async (req, res) => {
   try {
     const {
       name,
@@ -428,7 +429,7 @@ router.put("/update/:id", upload.single("image"), async (req, res) => {
 // DELETE EVENT
 // =====================================================
 
-router.delete("/delete/:id", async (req, res) => {
+router.delete("/delete/:id", requireAdmin, async (req, res) => {
   try {
     const event = await eventModel.findByIdAndDelete(req.params.id);
 
