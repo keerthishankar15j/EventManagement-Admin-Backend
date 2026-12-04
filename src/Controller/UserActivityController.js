@@ -2,10 +2,6 @@ const axios = require("axios");
 
 const LoginActivity = require("../Model/LoginActivityModel");
 
-const {
-  sendLoginSuccessEmail,
-} = require("../Server/EmailServer");
-
 // =====================================================
 // GET USER LOGIN DETAILS
 // =====================================================
@@ -141,32 +137,6 @@ const getUserLoginDetails = async (req, res) => {
           newUser.email
         );
 
-        // =================================================
-        // SEND EMAIL
-        // =================================================
-
-        try {
-
-          await sendLoginSuccessEmail(
-            newUser.email,
-            newUser.name
-          );
-
-          console.log(
-            "Login success email sent:",
-            newUser.email
-          );
-
-        } catch (emailError) {
-
-          console.error(
-            "Email sending failed:",
-            emailError.message
-          );
-
-          // Do NOT stop the whole request
-          // if email fails.
-        }
       }
     }
 

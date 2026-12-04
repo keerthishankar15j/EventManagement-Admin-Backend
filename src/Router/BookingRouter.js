@@ -4,6 +4,9 @@ const AdminBookingModel = require(
   "../Model/AdminBookingModel"
 );
 const requireAdmin = require("../middleware/adminAuth");
+const {
+  sendBookingConfirmationEmail,
+} = require("../Server/EmailServer");
 
 const router = express.Router();
 
@@ -374,6 +377,30 @@ router.post(
         booking._id
       );
 
+      const emailResult =
+        await sendBookingConfirmationEmail(
+          booking.userEmail,
+          booking.userName,
+          booking.eventName,
+          booking.eventDate,
+          booking.eventTime,
+          booking.eventLocation,
+          booking.numberOfTickets,
+          booking.ticketPrice,
+          booking.totalAmount,
+          booking.sourceBookingId
+        );
+
+      if (emailResult.success) {
+        booking.emailSent = true;
+        await booking.save();
+      } else {
+        console.error(
+          "BOOKING CONFIRMATION EMAIL NOT SENT:",
+          emailResult.error
+        );
+      }
+
       // =================================================
       // SUCCESS RESPONSE
       // =================================================
@@ -381,8 +408,13 @@ router.post(
       return res.status(201).json({
         success: true,
         alreadyExists: false,
-        message:
-          "Booking stored successfully",
+        message: emailResult.success
+          ? "Booking stored and confirmation email sent"
+          : "Booking stored, but confirmation email could not be sent",
+        emailSent: emailResult.success,
+        ...(!emailResult.success && {
+          emailError: emailResult.error,
+        }),
         booking:
           booking,
       });

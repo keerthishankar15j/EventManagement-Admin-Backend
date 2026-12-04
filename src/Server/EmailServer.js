@@ -890,6 +890,10 @@ const sendBookingConfirmationEmail = async (
   try {
 
     let formattedDate = "N/A";
+    const safeUserName = escapeHtml(userName || "User");
+    const safeEventName = escapeHtml(eventName || "Event");
+    const safeEventTime = escapeHtml(eventTime || "N/A");
+    const safeEventLocation = escapeHtml(eventLocation || "N/A");
 
     if (eventDate) {
       formattedDate = new Date(
@@ -976,7 +980,7 @@ const sendBookingConfirmationEmail = async (
                 font-size:15px;
               "
             >
-              Hi <strong>${userName}</strong>,
+              Hi <strong>${safeUserName}</strong>,
             </p>
 
             <p
@@ -1012,7 +1016,7 @@ const sendBookingConfirmationEmail = async (
 
               <p>
                 <strong>Event:</strong>
-                ${eventName}
+                ${safeEventName}
               </p>
 
               <p>
@@ -1022,12 +1026,12 @@ const sendBookingConfirmationEmail = async (
 
               <p>
                 <strong>Time:</strong>
-                ${eventTime || "N/A"}
+                ${safeEventTime}
               </p>
 
               <p>
                 <strong>Location:</strong>
-                ${eventLocation || "N/A"}
+                ${safeEventLocation}
               </p>
 
             </div>
@@ -1128,7 +1132,9 @@ const sendBookingConfirmationEmail = async (
 
     return await sendEmail({
       to: userEmail,
-      subject: `Booking Confirmed - ${eventName}`,
+      subject: `Booking Confirmed - ${String(eventName || "Event")
+        .replace(/[\r\n]+/g, " ")
+        .trim()}`,
       html: html,
     });
 
