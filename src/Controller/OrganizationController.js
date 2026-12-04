@@ -8,8 +8,8 @@ const {
 // USER SIDE ORGANIZER API
 // =====================================================
 
-// const ORGANIZER_REQUESTS_API =
-//   "https://event-userbackend.vercel.app/organizer-requests";
+const ORGANIZER_REQUESTS_API =
+  "https://event-userbackend.vercel.app/organizer-requests";
 
 const ORGANIZER_REQUEST_API =
   "https://event-userbackend.vercel.app/organizer-requests/getrequest";
