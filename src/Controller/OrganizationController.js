@@ -1,4 +1,5 @@
 const axios = require("axios");
+const mongoose = require("mongoose");
 
 const {
   sendOrganizerAcceptedEmail,
@@ -13,6 +14,44 @@ const ORGANIZER_REQUESTS_API =
 
 const ORGANIZER_REQUEST_API =
   "https://event-userbackend.vercel.app/organizer-requests/getrequest";
+
+const updateOrganizerRequestStatusInDatabase = async (
+  id,
+  status,
+  adminMessage
+) => {
+  if (!mongoose.connection.readyState) {
+    if (!process.env.MONGO_URI) {
+      throw new Error("MONGO_URI is missing");
+    }
+    await mongoose.connect(process.env.MONGO_URI);
+  }
+
+  const collection =
+    mongoose.connection.db.collection("organizerrequests");
+
+  const result = await collection.updateOne(
+    { _id: new mongoose.Types.ObjectId(id) },
+    {
+      $set: {
+        status,
+        adminMessage:
+          typeof adminMessage === "string"
+            ? adminMessage.trim()
+            : "",
+        updatedAt: new Date(),
+      },
+    }
+  );
+
+  if (result.matchedCount === 0) {
+    throw new Error("Organizer request not found");
+  }
+
+  return collection.findOne({
+    _id: new mongoose.Types.ObjectId(id),
+  });
+};
 
 // =====================================================
 // GET ALL ORGANIZER REQUESTS
@@ -340,9 +379,13 @@ const updateOrganizationRequestStatus = async (
         "Organizer request rejected."
       );
 
-      // We are not sending the accepted email
-      // for rejected requests.
     }
+
+    await updateOrganizerRequestStatusInDatabase(
+      id,
+      status,
+      adminMessage
+    );
 
     // =================================================
     // SUCCESS
