@@ -1,5 +1,7 @@
 
 const axios = require("axios");
+const mongoose = require("mongoose");
+const connectDB = require("../database/config");
 
 const {
   sendAdminReplyEmail,
@@ -13,6 +15,24 @@ const FRIEND_CONTACT_API_BASE =
   "https://event-userbackend.vercel.app/contact";
 const FRIEND_CONTACT_API =
   `${FRIEND_CONTACT_API_BASE}/getcontacts`;
+
+const saveContactReplyStatus = async (id, reply) => {
+  const connection = await connectDB();
+  const result = await connection.db.collection("contacts").updateOne(
+    { _id: new mongoose.Types.ObjectId(id) },
+    {
+      $set: {
+        status: "resolved",
+        replied: true,
+        adminReply: reply,
+        repliedAt: new Date(),
+        updatedAt: new Date(),
+      },
+    }
+  );
+
+  return result.matchedCount > 0;
+};
 
 // =====================================================
 // GET ALL USER MESSAGES
@@ -142,10 +162,10 @@ const getSingleContact = async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (!id) {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
-        message: "Contact ID is required",
+        message: "A valid contact ID is required",
       });
     }
 
@@ -217,10 +237,10 @@ const replyToUser = async (req, res) => {
     // CHECK ID
     // -------------------------------------------------
 
-    if (!id) {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
-        message: "Contact ID is required",
+        message: "A valid contact ID is required",
       });
     }
 
@@ -229,7 +249,9 @@ const replyToUser = async (req, res) => {
     // -------------------------------------------------
 
     const replyMessage =
-      adminReply || reply;
+      typeof (adminReply || reply) === "string"
+        ? (adminReply || reply).trim()
+        : "";
 
     if (!replyMessage) {
       return res.status(400).json({
@@ -327,30 +349,25 @@ const replyToUser = async (req, res) => {
     // EMAIL FAILED
     // -------------------------------------------------
 
-    if (!emailSent) {
+    if (!emailSent || emailSent.success !== true) {
       return res.status(500).json({
         success: false,
         message:
           "Reply email could not be sent",
+        error: emailSent?.error || "Email service did not confirm delivery",
       });
     }
 
     try {
-      const statusResponse = await axios.put(
-        `${FRIEND_CONTACT_API_BASE}/${id}/reply`,
-        {
-          reply: replyMessage,
-        },
-        {
-          headers: {
-            Authorization: req.get("authorization"),
-          },
-        }
+      const updated = await saveContactReplyStatus(
+        id,
+        replyMessage
       );
 
-      if (statusResponse.data?.success !== true) {
+      if (!updated) {
         return res.status(502).json({
           success: false,
+          emailSent: true,
           message:
             "Reply email was sent, but the message status could not be updated",
         });
@@ -363,8 +380,10 @@ const replyToUser = async (req, res) => {
 
       return res.status(502).json({
         success: false,
+        emailSent: true,
         message:
           "Reply email was sent, but the message status could not be updated. Refresh the inbox before retrying.",
+        error: statusError.message,
       });
     }
 
@@ -407,6 +426,51 @@ const replyToUser = async (req, res) => {
   }
 };
 
+const markContactReplyStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const replyMessage =
+      typeof req.body?.reply === "string"
+        ? req.body.reply.trim()
+        : "";
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid contact ID is required",
+      });
+    }
+
+    if (!replyMessage) {
+      return res.status(400).json({
+        success: false,
+        message: "The already-sent reply text is required",
+      });
+    }
+
+    const updated = await saveContactReplyStatus(id, replyMessage);
+
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        message: "Contact not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Contact marked as replied. No email was sent.",
+    });
+  } catch (error) {
+    console.error("MARK CONTACT REPLIED ERROR:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update contact status",
+      error: error.message,
+    });
+  }
+};
+
 // =====================================================
 // EXPORT ALL FUNCTIONS
 // =====================================================
@@ -416,5 +480,6 @@ module.exports = {
   getContactRequests,
   getSingleContact,
   replyToUser,
+  markContactReplyStatus,
 };
 

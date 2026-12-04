@@ -8,6 +8,7 @@ const {
   getContactRequests,
   getSingleContact,
   replyToUser,
+  markContactReplyStatus,
 } = require("../Controller/UserContactController");
 const requireAdmin = require("../middleware/adminAuth");
 
@@ -66,6 +67,12 @@ router.post(
   "/reply/:id",
   requireAdmin,
   replyToUser
+);
+
+router.put(
+  "/reply/:id/status",
+  requireAdmin,
+  markContactReplyStatus
 );
 
 module.exports = router;
