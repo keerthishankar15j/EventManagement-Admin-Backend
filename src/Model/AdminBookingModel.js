@@ -24,6 +24,12 @@ const AttendeeSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+
+    seatNumber: {
+      type: String,
+      default: "",
+      trim: true,
+    },
   },
   {
     _id: true,

@@ -1,4 +1,5 @@
 const nodemailer = require("nodemailer");
+const QRCode = require("qrcode");
 
 const escapeHtml = (value) =>
   String(value || "").replace(/[&<>"']/g, (character) => {
@@ -34,6 +35,7 @@ const sendEmail = async ({
   subject,
   html,
   text,
+  attachments,
 }) => {
   try {
     if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
@@ -49,6 +51,7 @@ const sendEmail = async ({
       subject: subject.replace(/[\r\n]+/g, " ").trim(),
       html: html,
       text,
+      attachments,
     });
 
     console.log("EMAIL SENT SUCCESSFULLY");
@@ -93,7 +96,7 @@ const sendLoginSuccessEmail = async (
         style="
           margin:0;
           padding:0;
-          background:#f7f5f0;
+          background:#f1eff8;
           font-family:Arial,sans-serif;
         "
       >
@@ -105,7 +108,8 @@ const sendLoginSuccessEmail = async (
             background:#ffffff;
             border-radius:16px;
             overflow:hidden;
-            box-shadow:0 8px 30px rgba(0,0,0,0.08);
+            border:1px solid #e4e0ef;
+            box-shadow:0 12px 32px rgba(24,16,56,0.10);
           "
         >
 
@@ -113,7 +117,7 @@ const sendLoginSuccessEmail = async (
 
           <div
             style="
-              background:#0b1020;
+              background:#111127;
               padding:30px;
               text-align:center;
             "
@@ -124,6 +128,7 @@ const sendLoginSuccessEmail = async (
                 margin:0;
                 color:#ffffff;
                 font-size:28px;
+                letter-spacing:5px;
               "
             >
               EVENTORA
@@ -131,7 +136,9 @@ const sendLoginSuccessEmail = async (
 
             <p
               style="
-                color:#cccccc;
+                color:#c8c0e8;
+                font-size:11px;
+                letter-spacing:1.5px;
                 margin:8px 0 0;
               "
             >
@@ -147,7 +154,7 @@ const sendLoginSuccessEmail = async (
 
             <h2
               style="
-                color:#0b1020;
+                color:#6246c7;
                 margin-top:0;
               "
             >
@@ -161,7 +168,7 @@ const sendLoginSuccessEmail = async (
                 line-height:1.6;
               "
             >
-              Hi <strong>${userName}</strong>,
+              Hi <strong>${escapeHtml(userName || "Event User")}</strong>,
             </p>
 
             <p
@@ -179,7 +186,8 @@ const sendLoginSuccessEmail = async (
               style="
                 margin-top:25px;
                 padding:20px;
-                background:#f1edff;
+                background:#f3efff;
+                border:1px solid #e7e1fb;
                 border-radius:12px;
               "
             >
@@ -216,7 +224,7 @@ const sendLoginSuccessEmail = async (
 
           <div
             style="
-              background:#0b1020;
+              background:#111127;
               padding:18px;
               text-align:center;
             "
@@ -244,6 +252,14 @@ const sendLoginSuccessEmail = async (
       to: userEmail,
       subject: "Login Successful - Welcome to Eventora",
       html: html,
+      text: [
+        `Hi ${userName || "Event User"},`,
+        "",
+        "You have successfully logged in to your Eventora account.",
+        "You can now explore events, book tickets and manage your bookings.",
+        "",
+        "If this login was not made by you, please secure your account immediately.",
+      ].join("\n"),
     });
 
   } catch (error) {
@@ -281,7 +297,7 @@ const sendAdminReplyEmail = async (
         style="
           margin:0;
           padding:0;
-          background:#f7f5f0;
+          background:#f1eff8;
           font-family:Arial,sans-serif;
         "
       >
@@ -293,7 +309,8 @@ const sendAdminReplyEmail = async (
             background:#ffffff;
             border-radius:16px;
             overflow:hidden;
-            box-shadow:0 8px 30px rgba(0,0,0,0.08);
+            border:1px solid #e4e0ef;
+            box-shadow:0 12px 32px rgba(24,16,56,0.10);
           "
         >
 
@@ -301,7 +318,7 @@ const sendAdminReplyEmail = async (
 
           <div
             style="
-              background:#0b1020;
+              background:#111127;
               padding:30px;
               text-align:center;
             "
@@ -312,6 +329,7 @@ const sendAdminReplyEmail = async (
                 margin:0;
                 color:#ffffff;
                 font-size:28px;
+                letter-spacing:5px;
               "
             >
               EVENTORA
@@ -319,7 +337,9 @@ const sendAdminReplyEmail = async (
 
             <p
               style="
-                color:#cccccc;
+                color:#c8c0e8;
+                font-size:11px;
+                letter-spacing:1.5px;
                 margin:8px 0 0;
               "
             >
@@ -335,7 +355,7 @@ const sendAdminReplyEmail = async (
 
             <h2
               style="
-                color:#0b1020;
+                color:#6246c7;
                 margin-top:0;
               "
             >
@@ -348,7 +368,7 @@ const sendAdminReplyEmail = async (
                 font-size:15px;
               "
             >
-              Hi <strong>${userName}</strong>,
+              Hi <strong>${escapeHtml(userName || "User")}</strong>,
             </p>
 
             <p
@@ -369,9 +389,10 @@ const sendAdminReplyEmail = async (
               style="
                 margin-top:20px;
                 padding:18px;
-                background:#f7f7f7;
+                background:#f8f6ff;
+                border:1px solid #e7e1fb;
                 border-radius:12px;
-                border-left:4px solid #999;
+                border-left:4px solid #7658df;
               "
             >
 
@@ -391,7 +412,7 @@ const sendAdminReplyEmail = async (
                   line-height:1.6;
                 "
               >
-                ${originalMessage}
+                ${escapeHtml(originalMessage)}
               </p>
 
             </div>
@@ -403,16 +424,17 @@ const sendAdminReplyEmail = async (
               style="
                 margin-top:20px;
                 padding:18px;
-                background:#f1edff;
+                background:#f3efff;
+                border:1px solid #e7e1fb;
                 border-radius:12px;
-                border-left:4px solid #6c3bff;
+                border-left:4px solid #7658df;
               "
             >
 
               <h4
                 style="
                   margin-top:0;
-                  color:#6c3bff;
+                  color:#6246c7;
                 "
               >
                 Admin Reply
@@ -425,7 +447,7 @@ const sendAdminReplyEmail = async (
                   line-height:1.6;
                 "
               >
-                ${adminReply}
+                ${escapeHtml(adminReply)}
               </p>
 
             </div>
@@ -437,7 +459,7 @@ const sendAdminReplyEmail = async (
 
           <div
             style="
-              background:#0b1020;
+              background:#111127;
               padding:18px;
               text-align:center;
             "
@@ -465,6 +487,17 @@ const sendAdminReplyEmail = async (
       to: userEmail,
       subject: "Reply from Eventora Admin",
       html: html,
+      text: [
+        `Hi ${userName || "User"},`,
+        "",
+        "The Eventora admin team has replied to your message.",
+        "",
+        "Your message:",
+        originalMessage,
+        "",
+        "Admin reply:",
+        adminReply,
+      ].join("\n"),
     });
 
   } catch (error) {
@@ -532,7 +565,7 @@ const sendOrganizerAcceptedEmail = async (
         style="
           margin:0;
           padding:0;
-          background:#f7f5f0;
+          background:#f1eff8;
           font-family:Arial,sans-serif;
         "
       >
@@ -544,7 +577,8 @@ const sendOrganizerAcceptedEmail = async (
             background:#ffffff;
             border-radius:16px;
             overflow:hidden;
-            box-shadow:0 8px 30px rgba(0,0,0,0.08);
+            border:1px solid #e4e0ef;
+            box-shadow:0 12px 32px rgba(24,16,56,0.10);
           "
         >
 
@@ -552,7 +586,7 @@ const sendOrganizerAcceptedEmail = async (
 
           <div
             style="
-              background:#0b1020;
+              background:#111127;
               padding:30px;
               text-align:center;
             "
@@ -563,6 +597,7 @@ const sendOrganizerAcceptedEmail = async (
                 margin:0;
                 color:#ffffff;
                 font-size:28px;
+                letter-spacing:5px;
               "
             >
               EVENTORA
@@ -570,7 +605,9 @@ const sendOrganizerAcceptedEmail = async (
 
             <p
               style="
-                color:#cccccc;
+                color:#c8c0e8;
+                font-size:11px;
+                letter-spacing:1.5px;
                 margin:8px 0 0;
               "
             >
@@ -586,7 +623,7 @@ const sendOrganizerAcceptedEmail = async (
 
             <h2
               style="
-                color:#198754;
+                color:#6246c7;
                 margin-top:0;
               "
             >
@@ -620,7 +657,8 @@ const sendOrganizerAcceptedEmail = async (
               style="
                 margin-top:25px;
                 padding:20px;
-                background:#e8f8ef;
+                background:#f8f6ff;
+                border:1px solid #e7e1fb;
                 border-radius:12px;
               "
             >
@@ -643,16 +681,17 @@ const sendOrganizerAcceptedEmail = async (
               style="
                 margin-top:20px;
                 padding:18px;
-                background:#f1edff;
+                background:#f3efff;
+                border:1px solid #e7e1fb;
                 border-radius:12px;
-                border-left:4px solid #6c3bff;
+                border-left:4px solid #7658df;
               "
             >
               <h4
                 style="
                   margin-top:0;
                   margin-bottom:8px;
-                  color:#6c3bff;
+                  color:#6246c7;
                 "
               >
                 Message from the Eventora Admin Team
@@ -689,7 +728,7 @@ const sendOrganizerAcceptedEmail = async (
 
           <div
             style="
-              background:#0b1020;
+              background:#111127;
               padding:18px;
               text-align:center;
             "
@@ -778,14 +817,14 @@ const sendOrganizerRejectedEmail = async (
     const html = `
       <!doctype html>
       <html>
-      <body style="margin:0;padding:24px 12px;background:#f4f3fa;font-family:Arial,Helvetica,sans-serif;color:#202744;">
+      <body style="margin:0;padding:24px 12px;background:#f1eff8;font-family:Arial,Helvetica,sans-serif;color:#211d35;">
         <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;">
           <tr>
             <td align="center">
-              <table role="presentation" cellpadding="0" cellspacing="0" width="620" style="width:100%;max-width:620px;border:1px solid #e7e5ef;border-radius:16px;overflow:hidden;background:#ffffff;">
+              <table role="presentation" cellpadding="0" cellspacing="0" width="620" style="width:100%;max-width:620px;border:1px solid #e4e0ef;border-radius:16px;overflow:hidden;background:#ffffff;">
                 <tr>
-                  <td align="center" style="padding:28px 24px;background:#211d45;">
-                    <p style="margin:0;color:#b9a9ff;font-size:12px;font-weight:bold;letter-spacing:3px;">EVENTORA</p>
+                  <td align="center" style="padding:28px 24px;background:#111127;">
+                    <p style="margin:0;color:#c7bcff;font-size:12px;font-weight:bold;letter-spacing:3px;">EVENTORA</p>
                     <h1 style="margin:10px 0 0;color:#ffffff;font-size:23px;line-height:1.3;">Organizer Request Update</h1>
                   </td>
                 </tr>
@@ -793,7 +832,7 @@ const sendOrganizerRejectedEmail = async (
                   <td style="padding:32px 28px;">
                     <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin-bottom:22px;">
                       <tr>
-                        <td style="padding:13px 16px;border:1px solid #f4d4dc;border-radius:10px;background:#fff3f5;color:#b93850;font-size:14px;font-weight:bold;">
+                        <td style="padding:13px 16px;border:1px solid #e7e1fb;border-radius:10px;background:#f3efff;color:#6246c7;font-size:14px;font-weight:bold;">
                           Request not approved
                         </td>
                       </tr>
@@ -806,18 +845,18 @@ const sendOrganizerRejectedEmail = async (
 
                     <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin-top:24px;">
                       <tr>
-                        <td style="padding:17px 19px;border:1px solid #e8e5f2;border-radius:11px;background:#faf9fd;">
+                        <td style="padding:17px 19px;border:1px solid #e7e1fb;border-radius:11px;background:#f8f6ff;">
                           <p style="margin:0 0 6px;color:#7a7890;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;">Event submitted</p>
-                          <p style="margin:0;color:#242b45;font-size:16px;font-weight:bold;line-height:1.5;">${safeEventName}</p>
+                          <p style="margin:0;color:#211d35;font-size:16px;font-weight:bold;line-height:1.5;">${safeEventName}</p>
                         </td>
                       </tr>
                     </table>
 
                     <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin-top:18px;">
                       <tr>
-                        <td style="padding:18px 20px;border:1px solid #e5defa;border-left:4px solid #7651ed;border-radius:11px;background:#f7f4ff;">
-                          <p style="margin:0 0 10px;color:#5639a9;font-size:14px;font-weight:bold;">Message from the Eventora review team</p>
-                          <p style="margin:0;color:#3f4356;font-size:15px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;">${safeAdminMessage}</p>
+                        <td style="padding:18px 20px;border:1px solid #e7e1fb;border-left:4px solid #7658df;border-radius:11px;background:#f3efff;">
+                          <p style="margin:0 0 10px;color:#6246c7;font-size:14px;font-weight:bold;">Message from the Eventora review team</p>
+                          <p style="margin:0;color:#43396a;font-size:15px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;">${safeAdminMessage}</p>
                         </td>
                       </tr>
                     </table>
@@ -828,7 +867,7 @@ const sendOrganizerRejectedEmail = async (
                   </td>
                 </tr>
                 <tr>
-                  <td align="center" style="padding:18px 24px;border-top:1px solid #ecebf2;background:#faf9fc;">
+                  <td align="center" style="padding:18px 24px;border-top:1px solid #e4e0ef;background:#f1eff8;">
                     <p style="margin:0;color:#747b8f;font-size:12px;">Eventora Admin Team</p>
                   </td>
                 </tr>
@@ -875,267 +914,329 @@ const sendOrganizerRejectedEmail = async (
 // 4. BOOKING CONFIRMATION EMAIL
 // =====================================================
 
-const sendBookingConfirmationEmail = async (
-  userEmail,
-  userName,
-  eventName,
-  eventDate,
-  eventTime,
-  eventLocation,
-  numberOfTickets,
-  ticketPrice,
-  totalAmount,
-  bookingId
-) => {
+const sendBookingConfirmationEmail = async (booking) => {
   try {
-
-    let formattedDate = "N/A";
-    const safeUserName = escapeHtml(userName || "User");
-    const safeEventName = escapeHtml(eventName || "Event");
-    const safeEventTime = escapeHtml(eventTime || "N/A");
-    const safeEventLocation = escapeHtml(eventLocation || "N/A");
-
-    if (eventDate) {
-      formattedDate = new Date(
-        eventDate
-      ).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-      });
+    if (!booking.userEmail) {
+      return {
+        success: false,
+        error: "Booking email address is missing",
+      };
     }
 
+    const bookingId = String(
+      booking.sourceBookingId || booking._id
+    );
+    const safeUserName = escapeHtml(booking.userName || "Event Guest");
+    const safeEventName = escapeHtml(booking.eventName || "Your event");
+    const safeEventTime = escapeHtml(booking.eventTime || "To be announced");
+    const safeEventLocation = escapeHtml(
+      booking.eventLocation || "Venue details to be announced"
+    );
+    const dateValue = booking.eventDate
+      ? new Date(booking.eventDate)
+      : null;
+    const formattedDate =
+      dateValue && !Number.isNaN(dateValue.getTime())
+        ? dateValue.toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "long",
+            year: "numeric",
+            timeZone: "Asia/Kolkata",
+          })
+        : "To be announced";
+    const attendees = Array.isArray(booking.attendees)
+      ? booking.attendees
+      : [];
+    const ticketCount = Math.max(
+      Number(booking.numberOfTickets) || attendees.length || 1,
+      attendees.length,
+      1
+    );
+    const formatCurrency = (amount) => {
+      const value = Number(amount);
+      return `₹${(Number.isFinite(value) ? value : 0).toLocaleString(
+        "en-IN",
+        {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }
+      )}`;
+    };
+
+    const tickets = await Promise.all(
+      Array.from({ length: ticketCount }, async (_, index) => {
+        const attendee = attendees[index] || {};
+        const attendeeId = attendee._id
+          ? String(attendee._id)
+          : String(index + 1).padStart(2, "0");
+        const ticketId = `EVT-${bookingId}-${attendeeId}`;
+        const qrCid =
+          `eventora-ticket-${index + 1}-` +
+          `${attendeeId.replace(/[^a-zA-Z0-9]/g, "")}@eventora`;
+        const qrPayload = JSON.stringify({
+          bookingId,
+          ticketId,
+          attendeeId: attendee._id ? String(attendee._id) : null,
+        });
+        const qrImage = await QRCode.toBuffer(qrPayload, {
+          type: "png",
+          errorCorrectionLevel: "Q",
+          margin: 2,
+          width: 220,
+          color: {
+            dark: "#251653",
+            light: "#FFFFFF",
+          },
+        });
+        const safeAttendeeName = escapeHtml(
+          attendee.name || booking.userName || "Event Guest"
+        );
+        const seatMarkup = attendee.seatNumber
+          ? `<p style="margin:8px 0 0;color:#d9d4f4;font-size:13px">
+               <strong style="color:#ffffff">Seat:</strong>
+               ${escapeHtml(attendee.seatNumber)}
+             </p>`
+          : "";
+
+        return {
+          attachment: {
+            filename: `${ticketId}.png`,
+            content: qrImage,
+            contentType: "image/png",
+            cid: qrCid,
+          },
+          html: `
+            <tr>
+              <td style="padding:0 0 16px">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                  style="background:#17152f;border:1px solid #51457c;border-radius:16px">
+                  <tr>
+                    <td style="padding:20px 20px 14px">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td style="color:#c7bcff;font-size:11px;font-weight:bold;letter-spacing:2px">
+                            EVENTORA &nbsp;•&nbsp; DIGITAL PASS
+                          </td>
+                          <td align="right" style="color:#ffffff;font-size:11px;font-weight:bold;letter-spacing:1px">
+                            ADMIT ONE
+                          </td>
+                        </tr>
+                      </table>
+                      <h3 style="margin:18px 0 4px;color:#ffffff;font-size:21px;line-height:1.3">
+                        ${safeAttendeeName}
+                      </h3>
+                      <p style="margin:0;color:#d9d4f4;font-size:13px">
+                        Ticket ${index + 1} of ${ticketCount}
+                      </p>
+                      ${seatMarkup}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:0 20px">
+                      <div style="border-top:1px dashed #71669a;font-size:1px;line-height:1px">&nbsp;</div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td align="center" style="padding:16px 20px 20px">
+                      <table role="presentation" cellpadding="0" cellspacing="0"
+                        style="background:#ffffff;border-radius:12px">
+                        <tr>
+                          <td style="padding:10px">
+                            <img src="cid:${qrCid}" width="160" height="160"
+                              alt="Scannable QR ticket ${escapeHtml(ticketId)}"
+                              style="display:block;width:160px;height:160px;border:0">
+                          </td>
+                        </tr>
+                      </table>
+                      <p style="margin:12px 0 4px;color:#c7bcff;font-size:10px;font-weight:bold;letter-spacing:1px">
+                        UNIQUE TICKET ID
+                      </p>
+                      <p style="margin:0;color:#ffffff;font-size:12px;line-height:1.5;word-break:break-all">
+                        ${escapeHtml(ticketId)}
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          `,
+        };
+      })
+    );
+
+    const safeBookingId = escapeHtml(bookingId);
+    const safeTicketCount = escapeHtml(ticketCount);
+    const safeTicketPrice = escapeHtml(formatCurrency(booking.ticketPrice));
+    const safeTotalAmount = escapeHtml(formatCurrency(booking.totalAmount));
+    const subjectEventName = String(booking.eventName || "Event")
+      .replace(/[\r\n]+/g, " ")
+      .trim();
+    const attachments = tickets.map((ticket) => ticket.attachment);
+    const ticketCards = tickets.map((ticket) => ticket.html).join("");
     const html = `
-      <!DOCTYPE html>
-
-      <html>
-      <body
-        style="
-          margin:0;
-          padding:0;
-          background:#f7f5f0;
-          font-family:Arial,sans-serif;
-        "
-      >
-
-        <div
-          style="
-            max-width:650px;
-            margin:40px auto;
-            background:#ffffff;
-            border-radius:16px;
-            overflow:hidden;
-            box-shadow:0 8px 30px rgba(0,0,0,0.08);
-          "
-        >
-
-          <!-- HEADER -->
-
-          <div
-            style="
-              background:#0b1020;
-              padding:30px;
-              text-align:center;
-            "
-          >
-
-            <h1
-              style="
-                margin:0;
-                color:#ffffff;
-                font-size:28px;
-              "
-            >
-              EVENTORA
-            </h1>
-
-            <p
-              style="
-                color:#cccccc;
-                margin:8px 0 0;
-              "
-            >
-              Booking Confirmation
-            </p>
-
+      <!doctype html>
+      <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <meta name="color-scheme" content="light">
+          <meta name="supported-color-schemes" content="light">
+          <title>Booking confirmed - EVENTORA</title>
+        </head>
+        <body style="margin:0;padding:0;background:#f1eff8;font-family:Arial,Helvetica,sans-serif;color:#211d35">
+          <div style="display:none;max-height:0;overflow:hidden;opacity:0">
+            Your EVENTORA booking is confirmed. Your digital tickets are inside.
           </div>
-
-
-          <!-- CONTENT -->
-
-          <div style="padding:30px;">
-
-            <h2
-              style="
-                color:#198754;
-                margin-top:0;
-              "
-            >
-              Booking Confirmed! 🎉
-            </h2>
-
-            <p
-              style="
-                color:#555;
-                font-size:15px;
-              "
-            >
-              Hi <strong>${safeUserName}</strong>,
-            </p>
-
-            <p
-              style="
-                color:#555;
-                line-height:1.6;
-              "
-            >
-              Your event booking has been successfully
-              confirmed.
-            </p>
-
-
-            <!-- EVENT DETAILS -->
-
-            <div
-              style="
-                margin-top:20px;
-                padding:20px;
-                background:#f1edff;
-                border-radius:12px;
-              "
-            >
-
-              <h3
-                style="
-                  margin-top:0;
-                  color:#6c3bff;
-                "
-              >
-                Event Details
-              </h3>
-
-              <p>
-                <strong>Event:</strong>
-                ${safeEventName}
-              </p>
-
-              <p>
-                <strong>Date:</strong>
-                ${formattedDate}
-              </p>
-
-              <p>
-                <strong>Time:</strong>
-                ${safeEventTime}
-              </p>
-
-              <p>
-                <strong>Location:</strong>
-                ${safeEventLocation}
-              </p>
-
-            </div>
-
-
-            <!-- TICKET DETAILS -->
-
-            <div
-              style="
-                margin-top:20px;
-                padding:20px;
-                border:1px solid #eeeeee;
-                border-radius:12px;
-              "
-            >
-
-              <h3
-                style="
-                  margin-top:0;
-                  color:#6c3bff;
-                "
-              >
-                Ticket Details
-              </h3>
-
-              <p>
-                <strong>Tickets:</strong>
-                ${numberOfTickets}
-              </p>
-
-              <p>
-                <strong>Ticket Price:</strong>
-                ₹${ticketPrice}
-              </p>
-
-              <p>
-                <strong>Total Amount:</strong>
-                ₹${totalAmount}
-              </p>
-
-            </div>
-
-
-            <!-- BOOKING ID -->
-
-            <div
-              style="
-                margin-top:20px;
-                padding:15px;
-                background:#f7f5f0;
-                border-radius:10px;
-              "
-            >
-
-              <p
-                style="
-                  margin:0;
-                  font-size:13px;
-                  color:#555;
-                "
-              >
-                <strong>Booking ID:</strong>
-                ${bookingId}
-              </p>
-
-            </div>
-
-          </div>
-
-
-          <!-- FOOTER -->
-
-          <div
-            style="
-              background:#0b1020;
-              padding:18px;
-              text-align:center;
-            "
-          >
-
-            <p
-              style="
-                margin:0;
-                color:#ffffff;
-                font-size:13px;
-              "
-            >
-              Thank you for booking with Eventora.
-            </p>
-
-          </div>
-
-        </div>
-
-      </body>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+            style="background:#f1eff8">
+            <tr>
+              <td align="center" style="padding:24px 12px">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                  style="max-width:640px;background:#ffffff;border:1px solid #e4e0ef;border-radius:20px;overflow:hidden">
+                  <tr>
+                    <td align="center" style="padding:27px 22px;background:#111127">
+                      <p style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;letter-spacing:5px">
+                        EVENTORA
+                      </p>
+                      <p style="margin:8px 0 0;color:#c8c0e8;font-size:11px;letter-spacing:2px">
+                        MOMENTS WORTH SHOWING UP FOR
+                      </p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td align="center" style="padding:34px 24px 29px;background:#211844">
+                      <p style="margin:0 0 12px;color:#c9b9ff;font-size:10px;font-weight:bold;letter-spacing:2px;line-height:1.6">
+                        ✦ &nbsp; YOUR PLACE IN THE UNIVERSE IS RESERVED &nbsp; ✦
+                      </p>
+                      <h1 style="margin:0;color:#ffffff;font-size:30px;line-height:1.15;letter-spacing:1px">
+                        BOOKING CONFIRMED
+                      </h1>
+                      <p style="margin:16px 0 0;color:#e5e0f2;font-size:14px;line-height:1.7">
+                        Hi ${safeUserName}, thank you for booking with us.
+                        Your next great experience is waiting.
+                      </p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:26px 22px 8px">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                        style="background:#f8f6ff;border:1px solid #e7e1fb;border-radius:14px">
+                        <tr>
+                          <td style="padding:20px">
+                            <p style="margin:0 0 14px;color:#6246c7;font-size:11px;font-weight:bold;letter-spacing:1.5px">
+                              EVENT DETAILS
+                            </p>
+                            <p style="margin:0 0 12px;color:#211d35;font-size:18px;font-weight:bold;line-height:1.4">
+                              ${safeEventName}
+                            </p>
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                              <tr>
+                                <td style="padding:6px 0;color:#77718a;font-size:12px;width:96px">DATE</td>
+                                <td style="padding:6px 0;color:#28233d;font-size:13px;font-weight:bold">${escapeHtml(formattedDate)}</td>
+                              </tr>
+                              <tr>
+                                <td style="padding:6px 0;color:#77718a;font-size:12px">TIME</td>
+                                <td style="padding:6px 0;color:#28233d;font-size:13px;font-weight:bold">${safeEventTime}</td>
+                              </tr>
+                              <tr>
+                                <td style="padding:6px 0;color:#77718a;font-size:12px">VENUE</td>
+                                <td style="padding:6px 0;color:#28233d;font-size:13px;font-weight:bold">${safeEventLocation}</td>
+                              </tr>
+                              <tr>
+                                <td style="padding:6px 0;color:#77718a;font-size:12px">BOOKING ID</td>
+                                <td style="padding:6px 0;color:#28233d;font-size:12px;font-weight:bold;word-break:break-all">${safeBookingId}</td>
+                              </tr>
+                              <tr>
+                                <td style="padding:6px 0;color:#77718a;font-size:12px">TICKETS</td>
+                                <td style="padding:6px 0;color:#28233d;font-size:13px;font-weight:bold">${safeTicketCount}</td>
+                              </tr>
+                              <tr>
+                                <td style="padding:6px 0;color:#77718a;font-size:12px">TOTAL AMOUNT</td>
+                                <td style="padding:6px 0;color:#6246c7;font-size:14px;font-weight:bold">${safeTotalAmount}</td>
+                              </tr>
+                            </table>
+                            <p style="margin:10px 0 0;color:#77718a;font-size:11px">
+                              Ticket price: ${safeTicketPrice}
+                            </p>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:22px 22px 6px">
+                      <h2 style="margin:0;color:#211d35;font-size:20px;line-height:1.3">
+                        Your digital ticket${ticketCount === 1 ? "" : "s"}
+                      </h2>
+                      <p style="margin:7px 0 17px;color:#77718a;font-size:13px;line-height:1.6">
+                        Each pass is unique and belongs to the attendee shown on it.
+                      </p>
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                        ${ticketCards}
+                      </table>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:10px 22px 26px">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                        style="background:#f3efff;border-left:4px solid #7658df;border-radius:8px">
+                        <tr>
+                          <td style="padding:14px 16px;color:#43396a;font-size:12px;line-height:1.7">
+                            <strong>At the entrance:</strong> Open this email and present each attendee’s QR code for scanning.
+                            Keep your digital tickets accessible on your phone.
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td align="center" style="padding:22px 20px;background:#111127">
+                      <p style="margin:0;color:#ffffff;font-size:13px;font-weight:bold">
+                        Thank you for booking with EVENTORA
+                      </p>
+                      <p style="margin:8px 0 0;color:#c8c0e8;font-size:11px;line-height:1.6">
+                        Need help? Reply to this email and our team will be happy to assist.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </body>
       </html>
     `;
+    const text = [
+      "EVENTORA - BOOKING CONFIRMED",
+      `Hi ${booking.userName || "Event Guest"}, thank you for booking.`,
+      "",
+      `Event: ${booking.eventName || "Your event"}`,
+      `Date: ${formattedDate}`,
+      `Time: ${booking.eventTime || "To be announced"}`,
+      `Venue: ${booking.eventLocation || "Venue details to be announced"}`,
+      `Booking ID: ${bookingId}`,
+      `Tickets: ${ticketCount}`,
+      `Total paid: ${formatCurrency(booking.totalAmount)}`,
+      "",
+      "Digital tickets:",
+      ...tickets.map((ticket, index) => {
+        const attendee = attendees[index] || {};
+        const attendeeId = attendee._id
+          ? String(attendee._id)
+          : String(index + 1).padStart(2, "0");
+        return `${attendee.name || booking.userName || "Event Guest"} - EVT-${bookingId}-${attendeeId}`;
+      }),
+      "",
+      "Present each attendee's QR code at the event entrance.",
+      "Need help? Reply to this email.",
+    ].join("\n");
 
     return await sendEmail({
-      to: userEmail,
-      subject: `Booking Confirmed - ${String(eventName || "Event")
-        .replace(/[\r\n]+/g, " ")
-        .trim()}`,
-      html: html,
+      to: booking.userEmail,
+      subject: `Booking Confirmed - ${subjectEventName}`,
+      html,
+      text,
+      attachments,
     });
 
   } catch (error) {

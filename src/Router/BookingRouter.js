@@ -379,16 +379,7 @@ router.post(
 
       const emailResult =
         await sendBookingConfirmationEmail(
-          booking.userEmail,
-          booking.userName,
-          booking.eventName,
-          booking.eventDate,
-          booking.eventTime,
-          booking.eventLocation,
-          booking.numberOfTickets,
-          booking.ticketPrice,
-          booking.totalAmount,
-          booking.sourceBookingId
+          booking
         );
 
       if (emailResult.success) {
