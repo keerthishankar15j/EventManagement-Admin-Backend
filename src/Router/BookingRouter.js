@@ -349,7 +349,8 @@ router.post(
           bookingData.status ||
           "Confirmed",
 
-        emailSent: false,
+        emailSent:
+          bookingData.emailSent === true,
       };
 
       console.log(
@@ -377,19 +378,25 @@ router.post(
         booking._id
       );
 
-      const emailResult =
-        await sendBookingConfirmationEmail(
-          booking
-        );
+      let emailResult = {
+        success: booking.emailSent,
+      };
 
-      if (emailResult.success) {
-        booking.emailSent = true;
-        await booking.save();
-      } else {
-        console.error(
-          "BOOKING CONFIRMATION EMAIL NOT SENT:",
-          emailResult.error
-        );
+      if (!booking.emailSent) {
+        emailResult =
+          await sendBookingConfirmationEmail(
+            booking
+          );
+
+        if (emailResult.success) {
+          booking.emailSent = true;
+          await booking.save();
+        } else {
+          console.error(
+            "BOOKING CONFIRMATION EMAIL NOT SENT:",
+            emailResult.error
+          );
+        }
       }
 
       // =================================================
