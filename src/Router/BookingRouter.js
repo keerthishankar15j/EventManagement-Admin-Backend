@@ -1,43 +1,18 @@
 const express = require("express");
-const crypto = require("crypto");
 const mongoose = require("mongoose");
 
 const AdminBookingModel = require(
   "../Model/AdminBookingModel"
 );
 const requireAdmin = require("../middleware/adminAuth");
+const requireInternalService = require(
+  "../middleware/requireInternalService"
+);
 const {
   sendBookingConfirmationEmail,
 } = require("../Server/EmailServer");
 
 const router = express.Router();
-
-const requireBookingSyncSecret = (req, res, next) => {
-  const expectedSecret = process.env.BOOKING_SYNC_SECRET;
-  const providedSecret = req.get("x-booking-sync-secret") || "";
-
-  if (!expectedSecret) {
-    return res.status(503).json({
-      success: false,
-      message: "Booking synchronization is not configured.",
-    });
-  }
-
-  const expectedBuffer = Buffer.from(expectedSecret);
-  const providedBuffer = Buffer.from(providedSecret);
-
-  if (
-    expectedBuffer.length !== providedBuffer.length ||
-    !crypto.timingSafeEqual(expectedBuffer, providedBuffer)
-  ) {
-    return res.status(401).json({
-      success: false,
-      message: "Booking synchronization is unauthorized.",
-    });
-  }
-
-  return next();
-};
 
 const toAdminBookingData = (bookingData, emailSent) => {
   const attendees = Array.isArray(bookingData.attendees)
@@ -257,7 +232,7 @@ router.get(
 
 router.post(
   "/store",
-  requireBookingSyncSecret,
+  requireInternalService,
   async (req, res) => {
     try {
       const bookingData = req.body;

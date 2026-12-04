@@ -24,6 +24,9 @@ const userContactRoutes = require(
 const OrganizationRouter = require(
   "./src/Router/OrganizationRouter"
 );
+const emailRoutes = require(
+  "./src/Router/EmailRouter"
+);
 
 // =====================================================
 // BOOKING ROUTER
@@ -342,6 +345,11 @@ app.use(
 app.use(
   "/organization",
   OrganizationRouter
+);
+
+app.use(
+  "/emails",
+  emailRoutes
 );
 
 // =====================================================
