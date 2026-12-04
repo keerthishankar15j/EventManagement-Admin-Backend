@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 
 const {
   sendOrganizerAcceptedEmail,
+  sendOrganizerRejectedEmail,
 } = require("../Server/EmailServer");
 
 // =====================================================
@@ -318,67 +319,28 @@ const updateOrganizationRequestStatus = async (
     );
 
     // =================================================
-    // SEND EMAIL ONLY WHEN APPROVED
+    // SEND THE MATCHING DECISION EMAIL
     // =================================================
 
-    if (status === "Approved") {
+    const emailSender =
+      status === "Approved"
+        ? sendOrganizerAcceptedEmail
+        : sendOrganizerRejectedEmail;
 
-      console.log(
-        "Sending organizer accepted email..."
-      );
+    const emailResult = await emailSender(
+      organizerEmail,
+      organizerName,
+      eventName,
+      adminMessage?.trim()
+    );
 
-      const emailResult =
-        await sendOrganizerAcceptedEmail(
-          organizerEmail,
-          organizerName,
-          eventName,
-          adminMessage?.trim()
-        );
-
-      console.log(
-        "Organizer email result:",
-        emailResult
-      );
-
-      // =================================================
-      // CHECK EMAIL RESULT
-      // =================================================
-
-      if (
-        !emailResult ||
-        emailResult.success === false
-      ) {
-
-        console.error(
-          "Organizer accepted email failed:",
-          emailResult
-        );
-
-        return res.status(500).json({
-          success: false,
-          message:
-            "Organizer email could not be sent",
-          error:
-            emailResult?.error ||
-            "Unknown email error",
-        });
-      }
-
-      console.log(
-        "Organizer accepted email sent successfully"
-      );
-    }
-
-    // =================================================
-    // REJECTED
-    // =================================================
-
-    if (status === "Rejected") {
-
-      console.log(
-        "Organizer request rejected."
-      );
-
+    if (!emailResult || emailResult.success === false) {
+      console.error("Organizer decision email failed:", emailResult);
+      return res.status(500).json({
+        success: false,
+        message: "Organizer decision email could not be sent",
+        error: emailResult?.error || "Unknown email error",
+      });
     }
 
     await updateOrganizerRequestStatusInDatabase(
@@ -396,7 +358,7 @@ const updateOrganizationRequestStatus = async (
       message:
         status === "Approved"
           ? "Organizer approved and email sent successfully"
-          : "Organizer request rejected successfully",
+          : "Organizer rejected and email sent successfully",
     });
 
   } catch (error) {

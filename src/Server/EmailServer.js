@@ -1,5 +1,17 @@
 const nodemailer = require("nodemailer");
 
+const escapeHtml = (value) =>
+  String(value || "").replace(/[&<>"']/g, (character) => {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character];
+  });
+
 // =====================================================
 // GMAIL TRANSPORTER
 // =====================================================
@@ -578,7 +590,7 @@ const sendOrganizerAcceptedEmail = async (
                 font-size:15px;
               "
             >
-              Hi <strong>${userName || "Organizer"}</strong>,
+              Hi <strong>${escapeHtml(userName || "Organizer")}</strong>,
             </p>
 
             <p
@@ -612,7 +624,7 @@ const sendOrganizerAcceptedEmail = async (
                 "
               >
                 <strong>Event:</strong>
-                ${eventName || "Your Event"}
+                ${escapeHtml(eventName || "Your Event")}
               </p>
 
             </div>
@@ -644,7 +656,7 @@ const sendOrganizerAcceptedEmail = async (
                   white-space:pre-wrap;
                 "
               >
-                ${adminMessage}
+                ${escapeHtml(adminMessage)}
               </p>
             </div>
             ` : ""}
@@ -723,6 +735,85 @@ const sendOrganizerAcceptedEmail = async (
       error.message
     );
 
+    return {
+      success: false,
+      error: error.message,
+    };
+  }
+};
+
+const sendOrganizerRejectedEmail = async (
+  userEmail,
+  userName,
+  eventName,
+  adminMessage
+) => {
+  try {
+    if (!userEmail) {
+      return {
+        success: false,
+        error: "User email is missing",
+      };
+    }
+
+    const safeUserName = escapeHtml(userName || "Organizer");
+    const safeEventName = escapeHtml(eventName || "Your Event");
+    const safeAdminMessage = escapeHtml(
+      adminMessage?.trim() || "No additional message was provided."
+    );
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <body style="margin:0;padding:24px 12px;background:#f3f5f9;font-family:Arial,sans-serif;color:#202938;">
+        <div style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e9f0;">
+          <div style="padding:28px 32px;background:#111827;text-align:center;">
+            <p style="margin:0;color:#a5b4fc;font-size:12px;font-weight:bold;letter-spacing:3px;">EVENTORA</p>
+            <h1 style="margin:10px 0 0;color:#ffffff;font-size:23px;">Organizer Request Update</h1>
+          </div>
+
+          <div style="padding:32px;">
+            <div style="margin-bottom:22px;padding:14px 16px;background:#fff1f2;border:1px solid #fecdd3;border-radius:10px;">
+              <p style="margin:0;color:#be123c;font-size:15px;font-weight:bold;">Request not approved</p>
+            </div>
+
+            <p style="margin:0 0 14px;color:#374151;font-size:15px;line-height:1.7;">
+              Hi <strong>${safeUserName}</strong>,
+            </p>
+            <p style="margin:0;color:#4b5563;font-size:15px;line-height:1.7;">
+              Thank you for submitting your organizer request. After review, we’re unable to approve it at this time.
+            </p>
+
+            <div style="margin-top:24px;padding:18px 20px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+              <p style="margin:0 0 6px;color:#64748b;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;">Event submitted</p>
+              <p style="margin:0;color:#1f2937;font-size:16px;font-weight:bold;">${safeEventName}</p>
+            </div>
+
+            <div style="margin-top:20px;padding:20px;background:#fffaf0;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:10px;">
+              <p style="margin:0 0 10px;color:#92400e;font-size:14px;font-weight:bold;">Message from the Eventora review team</p>
+              <p style="margin:0;color:#4b5563;font-size:14px;line-height:1.7;white-space:pre-wrap;">${safeAdminMessage}</p>
+            </div>
+
+            <p style="margin:24px 0 0;color:#6b7280;font-size:13px;line-height:1.7;">
+              If you have questions or would like to submit a revised request, please contact the Eventora team.
+            </p>
+          </div>
+
+          <div style="padding:18px 24px;background:#f8fafc;border-top:1px solid #e5e9f0;text-align:center;">
+            <p style="margin:0;color:#64748b;font-size:12px;">Eventora Admin Team</p>
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    return await sendEmail({
+      to: userEmail,
+      subject: `Organizer Request Update - ${eventName || "Eventora"}`,
+      html,
+    });
+  } catch (error) {
+    console.error("ORGANIZER REJECTION EMAIL ERROR:", error.message);
     return {
       success: false,
       error: error.message,
@@ -1015,5 +1106,6 @@ module.exports = {
   sendLoginSuccessEmail,
   sendAdminReplyEmail,
   sendOrganizerAcceptedEmail,
+  sendOrganizerRejectedEmail,
   sendBookingConfirmationEmail,
 };
