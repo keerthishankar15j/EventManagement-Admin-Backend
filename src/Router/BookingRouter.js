@@ -1,4 +1,6 @@
 const express = require("express");
+const crypto = require("crypto");
+const mongoose = require("mongoose");
 
 const AdminBookingModel = require(
   "../Model/AdminBookingModel"
@@ -9,6 +11,68 @@ const {
 } = require("../Server/EmailServer");
 
 const router = express.Router();
+
+const requireBookingSyncSecret = (req, res, next) => {
+  const expectedSecret = process.env.BOOKING_SYNC_SECRET;
+  const providedSecret = req.get("x-booking-sync-secret") || "";
+
+  if (!expectedSecret) {
+    return res.status(503).json({
+      success: false,
+      message: "Booking synchronization is not configured.",
+    });
+  }
+
+  const expectedBuffer = Buffer.from(expectedSecret);
+  const providedBuffer = Buffer.from(providedSecret);
+
+  if (
+    expectedBuffer.length !== providedBuffer.length ||
+    !crypto.timingSafeEqual(expectedBuffer, providedBuffer)
+  ) {
+    return res.status(401).json({
+      success: false,
+      message: "Booking synchronization is unauthorized.",
+    });
+  }
+
+  return next();
+};
+
+const toAdminBookingData = (bookingData, emailSent) => {
+  const attendees = Array.isArray(bookingData.attendees)
+    ? bookingData.attendees
+    : [];
+  const userName =
+    bookingData.userName ||
+    (attendees[0] && attendees[0].name) ||
+    "User";
+
+  return {
+    sourceBookingId: bookingData.sourceBookingId,
+    userId: bookingData.userId || null,
+    userName,
+    userEmail: bookingData.userEmail,
+    eventId: bookingData.eventId || null,
+    eventName: bookingData.eventName,
+    eventDate: bookingData.eventDate || null,
+    eventTime: bookingData.eventTime || "",
+    eventLocation: bookingData.eventLocation || "",
+    eventCategory: bookingData.eventCategory || "Event",
+    eventImage: bookingData.eventImage || "",
+    ticketPrice: bookingData.ticketPrice ?? 0,
+    numberOfTickets: bookingData.numberOfTickets,
+    attendees,
+    totalAmount: bookingData.totalAmount ?? 0,
+    bookingDate:
+      bookingData.bookingDate || bookingData.createdAt || new Date(),
+    status: bookingData.status || "Confirmed",
+    emailSent:
+      emailSent === undefined
+        ? bookingData.emailSent === true
+        : emailSent,
+  };
+};
 
 // =====================================================
 // TEST
@@ -193,6 +257,7 @@ router.get(
 
 router.post(
   "/store",
+  requireBookingSyncSecret,
   async (req, res) => {
     try {
       const bookingData = req.body;
@@ -231,34 +296,6 @@ router.post(
       }
 
       // =================================================
-      // USER NAME
-      // =================================================
-
-      let userName =
-        bookingData.userName || "";
-
-      // Old bookings may not contain userName.
-      // Get the name from the first attendee.
-
-      if (
-        !userName &&
-        Array.isArray(
-          bookingData.attendees
-        ) &&
-        bookingData.attendees.length > 0
-      ) {
-        userName =
-          bookingData
-            .attendees[0]
-            .name || "";
-      }
-
-      // If still empty
-      if (!userName) {
-        userName = "User";
-      }
-
-      // =================================================
       // CHECK DUPLICATE BOOKING
       // =================================================
 
@@ -274,84 +311,42 @@ router.post(
           existingBooking._id
         );
 
+        let emailResult = {
+          success: existingBooking.emailSent,
+        };
+
+        if (
+          !existingBooking.emailSent &&
+          existingBooking.status === "Confirmed"
+        ) {
+          emailResult =
+            await sendBookingConfirmationEmail(
+              existingBooking
+            );
+
+          if (emailResult.success) {
+            existingBooking.emailSent = true;
+            await existingBooking.save();
+          }
+        }
+
         return res.status(200).json({
           success: true,
           alreadyExists: true,
-          message:
-            "Booking already stored",
+          message: emailResult.success
+            ? "Booking already stored and confirmation email sent"
+            : "Booking already stored, but confirmation email could not be sent",
+          emailSent: emailResult.success,
+          ...(!emailResult.success && {
+            emailError: emailResult.error,
+          }),
           booking:
             existingBooking,
         });
       }
 
-      // =================================================
-      // FINAL BOOKING OBJECT
-      // =================================================
-
-      const finalBookingData = {
-        sourceBookingId:
-          bookingData.sourceBookingId,
-
-        userId:
-          bookingData.userId || null,
-
-        userName:
-          userName,
-
-        userEmail:
-          bookingData.userEmail,
-
-        eventId:
-          bookingData.eventId || null,
-
-        eventName:
-          bookingData.eventName,
-
-        eventDate:
-          bookingData.eventDate || null,
-
-        eventTime:
-          bookingData.eventTime || "",
-
-        eventLocation:
-          bookingData.eventLocation || "",
-
-        eventCategory:
-          bookingData.eventCategory ||
-          "Event",
-
-        // EVENT IMAGE
-        eventImage:
-          bookingData.eventImage || "",
-
-        ticketPrice:
-          bookingData.ticketPrice ?? 0,
-
-        numberOfTickets:
-          bookingData.numberOfTickets,
-
-        attendees:
-          Array.isArray(
-            bookingData.attendees
-          )
-            ? bookingData.attendees
-            : [],
-
-        totalAmount:
-          bookingData.totalAmount ?? 0,
-
-        bookingDate:
-          bookingData.bookingDate ||
-          bookingData.createdAt ||
-          new Date(),
-
-        status:
-          bookingData.status ||
-          "Confirmed",
-
-        emailSent:
-          bookingData.emailSent === true,
-      };
+      const finalBookingData =
+        toAdminBookingData(bookingData);
 
       console.log(
         "FINAL BOOKING DATA:"
@@ -465,6 +460,137 @@ router.post(
           "Failed to store booking",
         error:
           error.message,
+      });
+    }
+  }
+);
+
+// =====================================================
+// RESEND BOOKING CONFIRMATION
+// =====================================================
+
+router.post(
+  "/resend-confirmation/:sourceBookingId",
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { sourceBookingId } = req.params;
+
+      if (!mongoose.Types.ObjectId.isValid(sourceBookingId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid booking ID.",
+        });
+      }
+
+      const requestBooking = req.body || {};
+      const requestSourceId =
+        requestBooking.sourceBookingId || requestBooking._id;
+
+      if (
+        requestSourceId &&
+        String(requestSourceId) !== sourceBookingId
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Booking ID does not match the request.",
+        });
+      }
+
+      let booking =
+        await AdminBookingModel.findOne({
+          sourceBookingId,
+        });
+
+      if (!booking) {
+        if (
+          !requestBooking.userEmail ||
+          !requestBooking.eventName ||
+          !requestBooking.numberOfTickets
+        ) {
+          return res.status(404).json({
+            success: false,
+            message: "Booking is not available in the Admin backend.",
+          });
+        }
+
+        booking = await AdminBookingModel.create(
+          toAdminBookingData(
+            {
+              ...requestBooking,
+              sourceBookingId,
+            },
+            false
+          )
+        );
+      }
+
+      if (booking.status !== "Confirmed") {
+        return res.status(400).json({
+          success: false,
+          message: "Cancelled bookings cannot receive confirmation emails.",
+          emailSent: false,
+        });
+      }
+
+      if (requestBooking.emailSent === true && !booking.emailSent) {
+        booking.emailSent = true;
+        await booking.save();
+      }
+
+      if (booking.emailSent) {
+        return res.status(200).json({
+          success: true,
+          alreadySent: true,
+          emailSent: true,
+          message: "Confirmation email was already sent.",
+        });
+      }
+
+      const emailResult =
+        await sendBookingConfirmationEmail(booking);
+
+      if (!emailResult.success) {
+        return res.status(502).json({
+          success: false,
+          emailSent: false,
+          message: "Booking confirmation email could not be sent.",
+          emailError: emailResult.error,
+        });
+      }
+
+      booking.emailSent = true;
+
+      try {
+        await booking.save();
+      } catch (error) {
+        console.error(
+          "BOOKING EMAIL SENT BUT STATUS SAVE FAILED:",
+          error.message
+        );
+
+        return res.status(500).json({
+          success: false,
+          emailSent: true,
+          message:
+            "Email was sent, but its delivery status could not be saved.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        emailSent: true,
+        message: "Booking confirmation email sent successfully.",
+      });
+    } catch (error) {
+      console.error(
+        "RESEND BOOKING CONFIRMATION ERROR:",
+        error
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to resend booking confirmation email.",
       });
     }
   }
