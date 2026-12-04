@@ -9,8 +9,10 @@ const {
 // FRIEND CONTACT API
 // =====================================================
 
+const FRIEND_CONTACT_API_BASE =
+  "https://event-userbackend.vercel.app/contact";
 const FRIEND_CONTACT_API =
-  "https://event-userbackend.vercel.app/contact/getcontacts";
+  `${FRIEND_CONTACT_API_BASE}/getcontacts`;
 
 // =====================================================
 // GET ALL USER MESSAGES
@@ -153,7 +155,7 @@ const getSingleContact = async (req, res) => {
     );
 
     const response = await axios.get(
-      `https://event-userbackend.vercel.app/contact/getcontact/${id}`
+      `${FRIEND_CONTACT_API_BASE}/getcontact/${id}`
     );
 
     console.log(
@@ -251,7 +253,7 @@ const replyToUser = async (req, res) => {
     // -------------------------------------------------
 
     const response = await axios.get(
-      `https://event-userbackend.vercel.app/contact/getcontact/${id}`
+      `${FRIEND_CONTACT_API_BASE}/getcontact/${id}`
     );
 
     console.log(
@@ -330,6 +332,39 @@ const replyToUser = async (req, res) => {
         success: false,
         message:
           "Reply email could not be sent",
+      });
+    }
+
+    try {
+      const statusResponse = await axios.put(
+        `${FRIEND_CONTACT_API_BASE}/${id}/reply`,
+        {
+          reply: replyMessage,
+        },
+        {
+          headers: {
+            Authorization: req.get("authorization"),
+          },
+        }
+      );
+
+      if (statusResponse.data?.success !== true) {
+        return res.status(502).json({
+          success: false,
+          message:
+            "Reply email was sent, but the message status could not be updated",
+        });
+      }
+    } catch (statusError) {
+      console.error(
+        "REPLY SENT BUT CONTACT STATUS UPDATE FAILED:",
+        statusError.message
+      );
+
+      return res.status(502).json({
+        success: false,
+        message:
+          "Reply email was sent, but the message status could not be updated. Refresh the inbox before retrying.",
       });
     }
 
