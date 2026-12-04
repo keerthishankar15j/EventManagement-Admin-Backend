@@ -33,13 +33,22 @@ const sendEmail = async ({
   to,
   subject,
   html,
+  text,
 }) => {
   try {
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+      return {
+        success: false,
+        error: "Email service is not configured: EMAIL_USER or EMAIL_PASS is missing",
+      };
+    }
+
     const info = await transporter.sendMail({
       from: `"Eventora" <${process.env.EMAIL_USER}>`,
       to: to,
-      subject: subject,
+      subject: subject.replace(/[\r\n]+/g, " ").trim(),
       html: html,
+      text,
     });
 
     console.log("EMAIL SENT SUCCESSFULLY");
@@ -758,59 +767,99 @@ const sendOrganizerRejectedEmail = async (
 
     const safeUserName = escapeHtml(userName || "Organizer");
     const safeEventName = escapeHtml(eventName || "Your Event");
+    const message =
+      typeof adminMessage === "string" && adminMessage.trim()
+        ? adminMessage.trim()
+        : "No additional message was provided.";
     const safeAdminMessage = escapeHtml(
-      adminMessage?.trim() || "No additional message was provided."
+      message
     );
 
     const html = `
-      <!DOCTYPE html>
+      <!doctype html>
       <html>
-      <body style="margin:0;padding:24px 12px;background:#f3f5f9;font-family:Arial,sans-serif;color:#202938;">
-        <div style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e9f0;">
-          <div style="padding:28px 32px;background:#111827;text-align:center;">
-            <p style="margin:0;color:#a5b4fc;font-size:12px;font-weight:bold;letter-spacing:3px;">EVENTORA</p>
-            <h1 style="margin:10px 0 0;color:#ffffff;font-size:23px;">Organizer Request Update</h1>
-          </div>
+      <body style="margin:0;padding:24px 12px;background:#f4f3fa;font-family:Arial,Helvetica,sans-serif;color:#202744;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;">
+          <tr>
+            <td align="center">
+              <table role="presentation" cellpadding="0" cellspacing="0" width="620" style="width:100%;max-width:620px;border:1px solid #e7e5ef;border-radius:16px;overflow:hidden;background:#ffffff;">
+                <tr>
+                  <td align="center" style="padding:28px 24px;background:#211d45;">
+                    <p style="margin:0;color:#b9a9ff;font-size:12px;font-weight:bold;letter-spacing:3px;">EVENTORA</p>
+                    <h1 style="margin:10px 0 0;color:#ffffff;font-size:23px;line-height:1.3;">Organizer Request Update</h1>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:32px 28px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin-bottom:22px;">
+                      <tr>
+                        <td style="padding:13px 16px;border:1px solid #f4d4dc;border-radius:10px;background:#fff3f5;color:#b93850;font-size:14px;font-weight:bold;">
+                          Request not approved
+                        </td>
+                      </tr>
+                    </table>
 
-          <div style="padding:32px;">
-            <div style="margin-bottom:22px;padding:14px 16px;background:#fff1f2;border:1px solid #fecdd3;border-radius:10px;">
-              <p style="margin:0;color:#be123c;font-size:15px;font-weight:bold;">Request not approved</p>
-            </div>
+                    <p style="margin:0 0 14px;color:#374151;font-size:15px;line-height:1.75;">Hi <strong>${safeUserName}</strong>,</p>
+                    <p style="margin:0;color:#4b5563;font-size:15px;line-height:1.75;">
+                      Thank you for submitting your organizer request. After review, we’re unable to approve it at this time.
+                    </p>
 
-            <p style="margin:0 0 14px;color:#374151;font-size:15px;line-height:1.7;">
-              Hi <strong>${safeUserName}</strong>,
-            </p>
-            <p style="margin:0;color:#4b5563;font-size:15px;line-height:1.7;">
-              Thank you for submitting your organizer request. After review, we’re unable to approve it at this time.
-            </p>
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin-top:24px;">
+                      <tr>
+                        <td style="padding:17px 19px;border:1px solid #e8e5f2;border-radius:11px;background:#faf9fd;">
+                          <p style="margin:0 0 6px;color:#7a7890;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;">Event submitted</p>
+                          <p style="margin:0;color:#242b45;font-size:16px;font-weight:bold;line-height:1.5;">${safeEventName}</p>
+                        </td>
+                      </tr>
+                    </table>
 
-            <div style="margin-top:24px;padding:18px 20px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
-              <p style="margin:0 0 6px;color:#64748b;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;">Event submitted</p>
-              <p style="margin:0;color:#1f2937;font-size:16px;font-weight:bold;">${safeEventName}</p>
-            </div>
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin-top:18px;">
+                      <tr>
+                        <td style="padding:18px 20px;border:1px solid #e5defa;border-left:4px solid #7651ed;border-radius:11px;background:#f7f4ff;">
+                          <p style="margin:0 0 10px;color:#5639a9;font-size:14px;font-weight:bold;">Message from the Eventora review team</p>
+                          <p style="margin:0;color:#3f4356;font-size:15px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;">${safeAdminMessage}</p>
+                        </td>
+                      </tr>
+                    </table>
 
-            <div style="margin-top:20px;padding:20px;background:#fffaf0;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:10px;">
-              <p style="margin:0 0 10px;color:#92400e;font-size:14px;font-weight:bold;">Message from the Eventora review team</p>
-              <p style="margin:0;color:#4b5563;font-size:14px;line-height:1.7;white-space:pre-wrap;">${safeAdminMessage}</p>
-            </div>
-
-            <p style="margin:24px 0 0;color:#6b7280;font-size:13px;line-height:1.7;">
-              If you have questions or would like to submit a revised request, please contact the Eventora team.
-            </p>
-          </div>
-
-          <div style="padding:18px 24px;background:#f8fafc;border-top:1px solid #e5e9f0;text-align:center;">
-            <p style="margin:0;color:#64748b;font-size:12px;">Eventora Admin Team</p>
-          </div>
-        </div>
+                    <p style="margin:24px 0 0;color:#70778a;font-size:13px;line-height:1.75;">
+                      If you have questions or would like to submit a revised request, please contact the Eventora team.
+                    </p>
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="padding:18px 24px;border-top:1px solid #ecebf2;background:#faf9fc;">
+                    <p style="margin:0;color:#747b8f;font-size:12px;">Eventora Admin Team</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
       </body>
       </html>
     `;
 
+    const text = [
+      `Hi ${userName || "Organizer"},`,
+      "",
+      "Thank you for submitting your organizer request. After review, we’re unable to approve it at this time.",
+      "",
+      `Event submitted: ${eventName || "Your Event"}`,
+      "",
+      "Message from the Eventora review team:",
+      message,
+      "",
+      "If you have questions or would like to submit a revised request, please contact the Eventora team.",
+      "",
+      "Eventora Admin Team",
+    ].join("\n");
+
     return await sendEmail({
       to: userEmail,
-      subject: `Organizer Request Update - ${eventName || "Eventora"}`,
+      subject: "Organizer Request Update - Eventora",
       html,
+      text,
     });
   } catch (error) {
     console.error("ORGANIZER REJECTION EMAIL ERROR:", error.message);
