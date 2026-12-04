@@ -468,7 +468,8 @@ const sendAdminReplyEmail = async (
 const sendOrganizerAcceptedEmail = async (
   userEmail,
   userName,
-  eventName
+  eventName,
+  adminMessage
 ) => {
   try {
 
@@ -477,6 +478,7 @@ const sendOrganizerAcceptedEmail = async (
     console.log("User Email:", userEmail);
     console.log("User Name:", userName);
     console.log("Event Name:", eventName);
+    console.log("Admin Message:", adminMessage);
     console.log("=================================");
 
 
@@ -614,6 +616,38 @@ const sendOrganizerAcceptedEmail = async (
               </p>
 
             </div>
+
+            ${adminMessage ? `
+            <div
+              style="
+                margin-top:20px;
+                padding:18px;
+                background:#f1edff;
+                border-radius:12px;
+                border-left:4px solid #6c3bff;
+              "
+            >
+              <h4
+                style="
+                  margin-top:0;
+                  margin-bottom:8px;
+                  color:#6c3bff;
+                "
+              >
+                Message from the Eventora Admin Team
+              </h4>
+              <p
+                style="
+                  margin:0;
+                  color:#444;
+                  line-height:1.6;
+                  white-space:pre-wrap;
+                "
+              >
+                ${adminMessage}
+              </p>
+            </div>
+            ` : ""}
 
 
             <p

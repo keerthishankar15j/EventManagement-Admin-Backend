@@ -256,7 +256,9 @@ const updateOrganizationRequestStatus = async (
       request.email;
 
     const organizerName =
-      request.name || "Organizer";
+      request.organizerName ||
+      request.name ||
+      "Organizer";
 
     const eventName =
       request.eventName || "Your Event";
@@ -290,7 +292,8 @@ const updateOrganizationRequestStatus = async (
         await sendOrganizerAcceptedEmail(
           organizerEmail,
           organizerName,
-          eventName
+          eventName,
+          adminMessage?.trim()
         );
 
       console.log(
