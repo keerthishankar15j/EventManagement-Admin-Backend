@@ -17,98 +17,12 @@ const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const OPENAI_TIMEOUT_MS = 20_000;
 
 class ChatbotServiceError extends Error {
-  constructor(statusCode, publicMessage, providerDiagnostic) {
+  constructor(statusCode, publicMessage) {
     super(publicMessage);
     this.name = "ChatbotServiceError";
     this.statusCode = statusCode;
     this.publicMessage = publicMessage;
-    this.providerDiagnostic = providerDiagnostic;
   }
-}
-
-function sanitizeProviderCode(value, apiKey) {
-  if (typeof value !== "string") {
-    return "unknown";
-  }
-
-  if (
-    (typeof apiKey === "string" && apiKey.length > 0 && value.includes(apiKey)) ||
-    /\b(?:sk|rk|pk|sess|proj)-[A-Za-z0-9_-]{8,}\b/i.test(value)
-  ) {
-    return "redacted";
-  }
-
-  const safeCode = value.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 80);
-  return safeCode || "unknown";
-}
-
-function sanitizeProviderMessage(value, { apiKey, requestMessages }) {
-  if (typeof value !== "string" || !value.trim()) {
-    return "Provider returned a non-JSON error response";
-  }
-
-  let message = value;
-  const requestContent = requestMessages
-    .map(({ content }) => content)
-    .filter((content) => typeof content === "string" && content.length > 0);
-
-  for (const content of requestContent) {
-    message = message.split(content).join("[request content redacted]");
-  }
-
-  if (typeof apiKey === "string" && apiKey.length > 0) {
-    message = message.split(apiKey).join("[credential redacted]");
-  }
-
-  message = message
-    .replace(
-      /\bBearer\s+(?:\[credential redacted\]|[^\s,;]+)/gi,
-      "Bearer [credential redacted]"
-    )
-    .replace(/\b(?:sk|rk|pk|sess|proj)-[A-Za-z0-9_-]{8,}\b/gi, "[credential redacted]")
-    .replace(
-      /((?:api[_-]?key|authorization)\s*[:=]\s*)[^\s,;]+/gi,
-      "$1[credential redacted]"
-    )
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/\s{2,}/g, " ")
-    .trim()
-    .slice(0, 300);
-
-  return message || "Provider returned an error";
-}
-
-async function getProviderDiagnostic(
-  response,
-  apiKey,
-  requestMessages,
-  model
-) {
-  let providerError;
-  try {
-    const payload = await response.json();
-    providerError = payload && payload.error;
-  } catch (error) {
-    providerError = undefined;
-  }
-
-  const errorObject =
-    providerError && typeof providerError === "object"
-      ? providerError
-      : {};
-
-  return {
-    status: response.status,
-    code: sanitizeProviderCode(
-      errorObject.code || errorObject.type,
-      apiKey
-    ),
-    model: sanitizeProviderCode(model, apiKey),
-    message: sanitizeProviderMessage(errorObject.message, {
-      apiKey,
-      requestMessages,
-    }),
-  };
 }
 
 function toEventFact(event) {
@@ -130,7 +44,7 @@ function createChatbotService({
   eventModel = EventModel,
   fetchImpl = globalThis.fetch,
   apiKey = () => process.env.OPENAI_API_KEY,
-  model = process.env.OPENAI_MODEL || "gpt-6-luna",
+  model = process.env.OPENAI_MODEL || "gpt-4o-mini",
 } = {}) {
   return async function answerQuestion({ message, history }) {
     const resolvedApiKey =
@@ -197,7 +111,8 @@ function createChatbotService({
         body: JSON.stringify({
           model,
           messages,
-          max_completion_tokens: 1000,
+          temperature: 0.2,
+          max_tokens: 500,
         }),
         signal: abortController.signal,
       });
@@ -205,13 +120,7 @@ function createChatbotService({
       if (!response.ok) {
         throw new ChatbotServiceError(
           502,
-          "Chatbot provider returned an error",
-          await getProviderDiagnostic(
-            response,
-            resolvedApiKey,
-            messages,
-            model
-          )
+          "Chatbot provider returned an error"
         );
       }
 
@@ -250,6 +159,4 @@ function createChatbotService({
 module.exports = createChatbotService;
 module.exports.ChatbotServiceError = ChatbotServiceError;
 module.exports.createChatbotService = createChatbotService;
-module.exports.sanitizeProviderCode = sanitizeProviderCode;
-module.exports.sanitizeProviderMessage = sanitizeProviderMessage;
 module.exports.toEventFact = toEventFact;
