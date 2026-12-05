@@ -100,6 +100,9 @@ const getUserLoginDetails = async (req, res) => {
       const existingUser =
         await LoginActivity.findOne({
           userId: String(userId),
+          recordType: {
+            $ne: "login_event",
+          },
         });
 
       // =================================================
@@ -145,7 +148,12 @@ const getUserLoginDetails = async (req, res) => {
     // =================================================
 
     const allUsers =
-      await LoginActivity.find()
+      await LoginActivity.find({
+        recordType: {
+          $ne: "login_event",
+        },
+      })
+        .select("-recordType")
         .sort({
           createdAt: -1,
         });

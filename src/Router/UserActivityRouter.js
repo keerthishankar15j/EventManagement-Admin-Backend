@@ -1,24 +1,52 @@
 const express = require("express");
 
-const router = express.Router();
-
 const {
   getUserLoginDetails,
 } = require(
   "../Controller/UserActivityController"
 );
+const {
+  getHighRiskLoginEvents,
+  getLoginEvents,
+  getLoginEvent,
+  getLoginStats,
+  getSuspiciousLoginEvents,
+  updateReviewStatus,
+} = require("../Controller/SecurityEventController");
 const requireAdmin = require("../middleware/adminAuth");
 
-router.use(requireAdmin);
+const createUserActivityRouter = ({
+  authenticateAdmin = requireAdmin,
+  getLoginEventsHandler = getLoginEvents,
+  getSuspiciousLoginEventsHandler = getSuspiciousLoginEvents,
+  getHighRiskLoginEventsHandler = getHighRiskLoginEvents,
+  getLoginEventHandler = getLoginEvent,
+  getLoginStatsHandler = getLoginStats,
+  updateReviewStatusHandler = updateReviewStatus,
+  getUserLoginDetailsHandler = getUserLoginDetails,
+} = {}) => {
+  const router = express.Router();
 
-// =====================================================
-// GET USER LOGIN DETAILS
-// =====================================================
+  router.use(authenticateAdmin);
+  router.get("/events", getLoginEventsHandler);
+  router.get("/events/suspicious", getSuspiciousLoginEventsHandler);
+  router.get("/events/high-risk", getHighRiskLoginEventsHandler);
+  router.get("/events/:eventId", getLoginEventHandler);
+  router.get("/stats", getLoginStatsHandler);
+  router.patch(
+    "/events/:eventId/review",
+    updateReviewStatusHandler
+  );
+  router.get(
+    "/users",
+    authenticateAdmin,
+    getUserLoginDetailsHandler
+  );
 
-router.get(
-  "/users",
-  requireAdmin,
-  getUserLoginDetails
-);
+  return router;
+};
+
+const router = createUserActivityRouter();
 
 module.exports = router;
+module.exports.createUserActivityRouter = createUserActivityRouter;

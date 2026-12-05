@@ -20,6 +20,9 @@ const loginActivityRoutes = require(
 const userContactRoutes = require(
   "./src/Router/UserContactRouter"
 );
+const createSecurityEventRouter = require(
+  "./src/Router/SecurityEventRouter"
+);
 
 const OrganizationRouter = require(
   "./src/Router/OrganizationRouter"
@@ -106,6 +109,34 @@ app.use(
 // =====================================================
 
 app.use(
+  "/security/login-events",
+  express.raw({
+    type: "application/json",
+    limit: "16kb",
+    inflate: false,
+  })
+);
+
+app.use(
+  "/security/login-events",
+  (error, req, res, next) => {
+    if (error.status === 413 && error.type === "entity.too.large") {
+      return res.status(413).json({
+        success: false,
+        message: "Login event payload exceeds the 16 KB limit.",
+      });
+    }
+    if (error.status === 415 && error.type === "encoding.unsupported") {
+      return res.status(415).json({
+        success: false,
+        message: "Compressed login event payloads are not supported.",
+      });
+    }
+    return next(error);
+  }
+);
+
+app.use(
   express.json({
     limit: "10mb",
   })
@@ -156,12 +187,19 @@ const connectDB = async () => {
 
     console.error(
       "MongoDB connection failed:",
-      error.message
+      error.name
     );
 
     throw error;
   }
 };
+
+app.use(
+  "/security",
+  createSecurityEventRouter({
+    connectDB,
+  })
+);
 
 // =====================================================
 // UPLOADS
