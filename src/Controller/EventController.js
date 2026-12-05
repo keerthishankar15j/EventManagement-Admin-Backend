@@ -1,4 +1,4 @@
-const eventModel = require("../Service/");
+const eventModel = require("../Model/EventModel");
 
 // =====================================================
 // CREATE EVENT
@@ -28,8 +28,9 @@ const createEvent = async (req, res) => {
       time,
       location,
       description,
+      category,
       tickets,
-      status,
+      ticketPrice,
     } = req.body;
 
     if (
@@ -39,8 +40,9 @@ const createEvent = async (req, res) => {
       !time ||
       !location ||
       !description ||
+      !category ||
       tickets === undefined ||
-      !status
+      ticketPrice === undefined
     ) {
       return res.status(400).json({
         success: false,
@@ -61,8 +63,9 @@ const createEvent = async (req, res) => {
       time: time,
       location: location,
       description: description,
+      category: category,
       tickets: Number(tickets),
-      status: status,
+      ticketPrice: Number(ticketPrice),
 
       // Save image directly inside MongoDB
       image: imageData,
@@ -203,8 +206,12 @@ const updateEvent = async (req, res) => {
       existingEvent.tickets = Number(req.body.tickets);
     }
 
-    if (req.body.status !== undefined) {
-      existingEvent.status = req.body.status;
+    if (req.body.category !== undefined) {
+      existingEvent.category = req.body.category;
+    }
+
+    if (req.body.ticketPrice !== undefined) {
+      existingEvent.ticketPrice = Number(req.body.ticketPrice);
     }
 
     // Update image only when a new image is uploaded
