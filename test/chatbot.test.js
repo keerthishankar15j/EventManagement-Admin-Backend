@@ -6,7 +6,10 @@ const adminApp = require("../App");
 const createChatbotRouter = require("../src/Router/ChatbotRouter");
 const {
   createChatbotService,
+  ChatbotServiceError,
+  sanitizeProviderCode,
 } = require("../src/Service/ChatbotService");
+const createChatbotController = require("../src/Controller/ChatbotController");
 const {
   createChatbotRateLimit,
 } = require("../src/middleware/chatbotRateLimit");
@@ -228,6 +231,8 @@ test("chatbot service uses MongoDB event facts in the OpenAI request and respons
   assert.equal(openAiRequest.headers.Authorization, "Bearer test-only-key");
   const requestBody = JSON.parse(openAiRequest.body);
   assert.equal(requestBody.model, "test-model");
+  assert.equal(requestBody.max_completion_tokens, 1000);
+  assert.equal(Object.hasOwn(requestBody, "max_tokens"), false);
   assert.match(requestBody.messages[0].content, /Database conference/);
   assert.match(requestBody.messages[0].content, /Do not invent/);
   assert.deepEqual(requestBody.messages.slice(1), [
@@ -250,6 +255,135 @@ test("chatbot service returns 503 when the backend OpenAI key is missing", async
   await assert.rejects(service({ message: "Question", history: [] }), {
     statusCode: 503,
     publicMessage: "Chatbot service is not configured",
+  });
+});
+
+test("provider error diagnostics include status and code without secrets or request content", async () => {
+  const apiKey = "test-secret-api-key";
+  const userMessage = "private question about an unannounced event";
+  let promptText;
+  const service = createChatbotService({
+    eventModel: {
+      find() {
+        return {
+          select() {
+            return this;
+          },
+          sort() {
+            return this;
+          },
+          limit() {
+            return this;
+          },
+          lean() {
+            return Promise.resolve([]);
+          },
+        };
+      },
+    },
+    apiKey,
+    model: "gpt-6-luna",
+    fetchImpl: async (url, options) => {
+      const request = JSON.parse(options.body);
+      promptText = request.messages[0].content;
+      return {
+        ok: false,
+        status: 401,
+        json: async () => ({
+          error: {
+            code: "invalid_api_key",
+            message: `Invalid API key ${apiKey}; Bearer ${apiKey}; ${userMessage}; ${promptText}`,
+          },
+        }),
+      };
+    },
+  });
+
+  await assert.rejects(
+    service({ message: userMessage, history: [] }),
+    (error) => {
+      assert.equal(error.statusCode, 502);
+      assert.equal(error.publicMessage, "Chatbot provider returned an error");
+      assert.match(
+        error.providerDiagnostic.message,
+        /Invalid API key.*credential redacted.*request content redacted/
+      );
+      assert.deepEqual(
+        {
+          status: error.providerDiagnostic.status,
+          code: error.providerDiagnostic.code,
+          model: error.providerDiagnostic.model,
+        },
+        {
+          status: 401,
+          code: "invalid_api_key",
+          model: "gpt-6-luna",
+        }
+      );
+      assert.equal(error.providerDiagnostic.message.includes(apiKey), false);
+      assert.equal(error.providerDiagnostic.message.includes(userMessage), false);
+      assert.equal(error.providerDiagnostic.message.includes(promptText), false);
+      return true;
+    }
+  );
+});
+
+test("provider diagnostic codes redact credential-shaped values", () => {
+  assert.equal(
+    sanitizeProviderCode("sk-proj-secret-value-123456", "sk-proj-secret-value-123456"),
+    "redacted"
+  );
+  assert.equal(sanitizeProviderCode("invalid_api_key"), "invalid_api_key");
+});
+
+test("controller logs only the safe provider diagnostic and keeps response generic", async () => {
+  const diagnostic = {
+    status: 429,
+    code: "insufficient_quota",
+    model: "gpt-6-luna",
+    message: "Quota unavailable; [credential redacted]",
+  };
+  let loggedArgs;
+  let responseStatus;
+  let responseBody;
+  const originalConsoleError = console.error;
+  console.error = (...args) => {
+    loggedArgs = args;
+  };
+
+  try {
+    const controller = createChatbotController(async () => {
+      throw new ChatbotServiceError(
+        502,
+        "Chatbot provider returned an error",
+        diagnostic
+      );
+    });
+
+    await controller(
+      { chatbotInput: { message: "private user content" } },
+      {
+        status(status) {
+          responseStatus = status;
+          return this;
+        },
+        json(body) {
+          responseBody = body;
+          return this;
+        },
+      }
+    );
+  } finally {
+    console.error = originalConsoleError;
+  }
+
+  assert.equal(loggedArgs[0], "CHATBOT PROVIDER ERROR:");
+  assert.deepEqual(JSON.parse(loggedArgs[1]), diagnostic);
+  assert.equal(loggedArgs.join(" ").includes("private user content"), false);
+  assert.equal(responseStatus, 502);
+  assert.deepEqual(responseBody, {
+    success: false,
+    message: "Chatbot provider returned an error",
   });
 });
 
