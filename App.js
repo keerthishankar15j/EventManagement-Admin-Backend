@@ -27,6 +27,9 @@ const OrganizationRouter = require(
 const emailRoutes = require(
   "./src/Router/EmailRouter"
 );
+const createChatbotRouter = require(
+  "./src/Router/ChatbotRouter"
+);
 
 // =====================================================
 // BOOKING ROUTER
@@ -41,6 +44,7 @@ const bookingRoutes = require(
 // =====================================================
 
 const app = express();
+app.set("trust proxy", 1);
 
 // =====================================================
 // CORS
@@ -162,6 +166,13 @@ const connectDB = async () => {
     throw error;
   }
 };
+
+app.use(
+  "/chatbot",
+  createChatbotRouter({
+    connectDB,
+  })
+);
 
 // =====================================================
 // UPLOADS
