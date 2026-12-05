@@ -20,6 +20,9 @@ const loginActivityRoutes = require(
 const userContactRoutes = require(
   "./src/Router/UserContactRouter"
 );
+const createSecurityEventRouter = require(
+  "./src/Router/SecurityEventRouter"
+);
 
 const OrganizationRouter = require(
   "./src/Router/OrganizationRouter"
@@ -110,6 +113,52 @@ app.use(
 // =====================================================
 
 app.use(
+  "/security/login-events",
+  express.raw({
+    type: "application/json",
+    limit: "16kb",
+    inflate: false,
+  })
+);
+
+app.use(
+  "/security/login-events",
+  (error, req, res, next) => {
+    if (error.status === 413 && error.type === "entity.too.large") {
+      return res.status(413).json({
+        success: false,
+        message: "Login event payload exceeds the 16 KB limit.",
+      });
+    }
+    if (error.status === 415 && error.type === "encoding.unsupported") {
+      return res.status(415).json({
+        success: false,
+        message: "Compressed login event payloads are not supported.",
+      });
+    }
+
+    console.error(
+      "LOGIN EVENT BODY PARSER ERROR:",
+      error.name,
+      error.code
+    );
+    const status =
+      Number.isInteger(error.status) &&
+      error.status >= 400 &&
+      error.status < 500
+        ? error.status
+        : 500;
+    return res.status(status).json({
+      success: false,
+      message:
+        status < 500
+          ? "Invalid login event request."
+          : "Unable to process login event request.",
+    });
+  }
+);
+
+app.use(
   express.json({
     limit: "10mb",
   })
@@ -160,12 +209,20 @@ const connectDB = async () => {
 
     console.error(
       "MongoDB connection failed:",
-      error.message
+      error.name,
+      error.code
     );
 
     throw error;
   }
 };
+
+app.use(
+  "/security",
+  createSecurityEventRouter({
+    connectDB,
+  })
+);
 
 app.use(
   "/chatbot",
@@ -322,14 +379,14 @@ app.use(
     } catch (error) {
       console.error(
         "LOGIN ACTIVITY DATABASE ERROR:",
-        error.message
+        error.name,
+        error.code
       );
 
       return res.status(500).json({
         success: false,
         message:
           "Database connection failed",
-        error: error.message,
       });
     }
   }
