@@ -1,11 +1,12 @@
 const LoginActivity = require("../Model/LoginActivityModel");
+const SuspiciousUserAssessment = require(
+  "../Model/SuspiciousUserAssessmentModel"
+);
+const { waitUntil } = require("@vercel/functions");
 const validateLoginEvent = require("../Utils/loginEventValidation");
 const {
-  assessLoginRisk,
-} = require("../Service/LoginRiskService");
-const {
-  analyzeSuspiciousLogin,
-} = require("../Service/GeminiAnalysisService");
+  reassessUser: defaultReassessUser,
+} = require("../Service/SuspiciousUserDetectionService");
 
 const isSameEvent = (storedEvent, event) => {
   const storedTimestamp = new Date(
@@ -73,16 +74,6 @@ const parseFilters = (query) => {
     filters.loginStatus = query.loginStatus;
   }
 
-  if (query.riskLevel !== undefined) {
-    if (!["low", "medium", "high"].includes(query.riskLevel)) {
-      return {
-        valid: false,
-        message: "riskLevel must be low, medium, or high.",
-      };
-    }
-    filters.riskLevel = query.riskLevel;
-  }
-
   const dateRange = {};
   for (const [queryName, operator] of [["from", "$gte"], ["to", "$lte"]]) {
     if (query[queryName] === undefined) {
@@ -119,11 +110,10 @@ const parseFilters = (query) => {
   };
 };
 
-const buildEventFilter = (parsed, additionalFilter = {}) => {
+const buildEventFilter = (parsed) => {
   const filter = {
     recordType: "login_event",
     ...parsed.filters,
-    ...additionalFilter,
   };
 
   if (parsed.dateRange) {
@@ -136,11 +126,79 @@ const buildEventFilter = (parsed, additionalFilter = {}) => {
   return filter;
 };
 
+const getAssessmentIdentityKey = (event) => {
+  if (typeof event.userId === "string" && event.userId.trim()) {
+    return `id:${event.userId.trim()}`;
+  }
+
+  const email = event.userEmail || event.email;
+  return typeof email === "string" && email.trim()
+    ? `email:${email.trim().toLowerCase()}`
+    : null;
+};
+
+const enrichEventsWithAssessments = async (
+  events,
+  AssessmentModel
+) => {
+  const identityKeys = [
+    ...new Set(events.map(getAssessmentIdentityKey).filter(Boolean)),
+  ];
+  if (!identityKeys.length) {
+    return events;
+  }
+
+  const assessments = await AssessmentModel.find({
+    identityKey: { $in: identityKeys },
+  }).lean();
+  const assessmentsByIdentity = new Map(
+    assessments.map((assessment) => [
+      assessment.identityKey,
+      assessment,
+    ])
+  );
+  const legacyRiskLevels = {
+    low: "low",
+    suspicious: "medium",
+    high: "high",
+  };
+
+  return events.map((event) => {
+    const assessment = assessmentsByIdentity.get(
+      getAssessmentIdentityKey(event)
+    );
+    if (!assessment) {
+      return event;
+    }
+
+    return {
+      ...event,
+      riskScore: assessment.riskScore,
+      riskLevel: legacyRiskLevels[assessment.riskCategory],
+      suspicious: assessment.riskCategory !== "low",
+      riskReasons: Array.isArray(assessment.detectionReasons)
+        ? assessment.detectionReasons.map(
+            (reason) => reason.description
+          )
+        : [],
+    };
+  });
+};
+
 const createSecurityEventController = ({
   LoginActivityModel = LoginActivity,
+  AssessmentModel = SuspiciousUserAssessment,
   validateEvent = validateLoginEvent,
-  assessRisk = assessLoginRisk,
-  analyzeEvent = analyzeSuspiciousLogin,
+  reassessUser = defaultReassessUser,
+  scheduleReassessment = (task) => {
+    if (process.env.VERCEL) {
+      waitUntil(task());
+      return;
+    }
+    setImmediate(() => {
+      void task();
+    });
+  },
   now = () => new Date(),
 } = {}) => {
   let indexesReady;
@@ -153,6 +211,35 @@ const createSecurityEventController = ({
       });
     }
     return indexesReady;
+  };
+
+  const scheduleUserReassessment = (event) => {
+    if (!event.userId && !event.userEmail) {
+      return;
+    }
+
+    try {
+      const task = () =>
+        Promise.resolve()
+          .then(() =>
+            reassessUser({
+              userId: event.userId,
+              userEmail: event.userEmail,
+            })
+          )
+          .catch((error) =>
+            safeErrorLog(
+              "LOGIN EVENT RISK REASSESSMENT ERROR:",
+              error
+            )
+          );
+      scheduleReassessment(task);
+    } catch (error) {
+      safeErrorLog(
+        "LOGIN EVENT RISK REASSESSMENT SCHEDULING ERROR:",
+        error
+      );
+    }
   };
 
   const createLoginEvent = async (req, res) => {
@@ -195,7 +282,6 @@ const createSecurityEventController = ({
         });
       }
 
-      const risk = await assessRisk(event);
       const record = {
         recordType: "login_event",
         eventId: event.eventId,
@@ -211,49 +297,15 @@ const createSecurityEventController = ({
         device: event.device,
         browser: event.browser,
         receivedAt: now(),
-        riskScore: risk.riskScore,
-        riskLevel: risk.riskLevel,
-        suspicious: risk.suspicious,
-        riskReasons: risk.riskReasons,
-        reviewedStatus: "Unreviewed",
-        aiAnalysis: {
-          status: risk.suspicious ? "pending" : "not_requested",
-        },
       };
 
-      const savedEvent = await LoginActivityModel.create(record);
-      let aiAnalysis = record.aiAnalysis;
-
-      if (risk.suspicious) {
-        aiAnalysis = await analyzeEvent(event, risk);
-        if (savedEvent._id && LoginActivityModel.updateOne) {
-          try {
-            await LoginActivityModel.updateOne(
-              { _id: savedEvent._id },
-              { $set: { aiAnalysis } }
-            );
-          } catch (error) {
-            safeErrorLog("LOGIN EVENT AI PERSISTENCE ERROR:", error);
-            aiAnalysis = {
-              status: "unavailable",
-              explanation: null,
-              riskFactors: [],
-              recommendedAction: null,
-              securitySuggestions: [],
-            };
-          }
-        }
-      }
+      await LoginActivityModel.create(record);
+      scheduleUserReassessment(event);
 
       return res.status(201).json({
         success: true,
         eventId: event.eventId,
         duplicate: false,
-        riskScore: risk.riskScore,
-        riskLevel: risk.riskLevel,
-        suspicious: risk.suspicious,
-        riskReasons: risk.riskReasons,
-        aiAnalysis,
       });
     } catch (error) {
       if (error.code === 11000) {
@@ -293,11 +345,7 @@ const createSecurityEventController = ({
     }
   };
 
-  const listLoginEvents = async (
-    req,
-    res,
-    additionalFilter = {}
-  ) => {
+  const listLoginEvents = async (req, res) => {
     const parsed = parseFilters(req.query);
     if (!parsed.valid) {
       return res.status(400).json({
@@ -307,7 +355,7 @@ const createSecurityEventController = ({
     }
 
     try {
-      const filter = buildEventFilter(parsed, additionalFilter);
+      const filter = buildEventFilter(parsed);
       const [events, total] = await Promise.all([
         LoginActivityModel.find(filter)
           .sort({ timestamp: -1, occurredAt: -1, _id: -1 })
@@ -316,11 +364,15 @@ const createSecurityEventController = ({
           .lean(),
         LoginActivityModel.countDocuments(filter),
       ]);
+      const enrichedEvents = await enrichEventsWithAssessments(
+        events,
+        AssessmentModel
+      );
 
       return res.status(200).json({
         success: true,
         data: {
-          events,
+          events: enrichedEvents,
           total,
           page: parsed.page,
           limit: parsed.limit,
@@ -337,12 +389,6 @@ const createSecurityEventController = ({
 
   const getLoginEvents = (req, res) =>
     listLoginEvents(req, res);
-
-  const getSuspiciousLoginEvents = (req, res) =>
-    listLoginEvents(req, res, { suspicious: true });
-
-  const getHighRiskLoginEvents = (req, res) =>
-    listLoginEvents(req, res, { riskLevel: "high" });
 
   const getLoginEvent = async (req, res) => {
     if (!req.params.eventId || req.params.eventId.length > 128) {
@@ -388,15 +434,7 @@ const createSecurityEventController = ({
 
     const filter = buildEventFilter(parsed);
     try {
-      const [
-        total,
-        successful,
-        failed,
-        suspicious,
-        highRisk,
-        reviewed,
-        resolved,
-      ] = await Promise.all([
+      const [total, successful, failed] = await Promise.all([
         LoginActivityModel.countDocuments(filter),
         LoginActivityModel.countDocuments({
           ...filter,
@@ -406,22 +444,6 @@ const createSecurityEventController = ({
           ...filter,
           loginStatus: "failure",
         }),
-        LoginActivityModel.countDocuments({
-          ...filter,
-          suspicious: true,
-        }),
-        LoginActivityModel.countDocuments({
-          ...filter,
-          riskLevel: "high",
-        }),
-        LoginActivityModel.countDocuments({
-          ...filter,
-          reviewedStatus: "Reviewed",
-        }),
-        LoginActivityModel.countDocuments({
-          ...filter,
-          reviewedStatus: "Resolved",
-        }),
       ]);
 
       return res.status(200).json({
@@ -430,10 +452,6 @@ const createSecurityEventController = ({
           total,
           successful,
           failed,
-          suspicious,
-          highRisk,
-          reviewed,
-          resolved,
         },
       });
     } catch (error) {
@@ -445,79 +463,11 @@ const createSecurityEventController = ({
     }
   };
 
-  const updateReviewStatus = async (req, res) => {
-    const allowedKeys = ["reviewedStatus"];
-    if (
-      !req.body ||
-      typeof req.body !== "object" ||
-      Array.isArray(req.body) ||
-      Object.keys(req.body).some((key) => !allowedKeys.includes(key)) ||
-      !["Reviewed", "Resolved"].includes(req.body.reviewedStatus)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "reviewedStatus must be Reviewed or Resolved.",
-      });
-    }
-
-    try {
-      const existing = await LoginActivityModel.findOne({
-        recordType: "login_event",
-        eventId: req.params.eventId,
-      }).lean();
-      if (!existing) {
-        return res.status(404).json({
-          success: false,
-          message: "Login event not found.",
-        });
-      }
-      if (!existing.suspicious) {
-        return res.status(409).json({
-          success: false,
-          message: "Only suspicious login events can be reviewed.",
-        });
-      }
-
-      const event = await LoginActivityModel.findOneAndUpdate(
-        {
-          recordType: "login_event",
-          eventId: req.params.eventId,
-          suspicious: true,
-        },
-        {
-          $set: {
-            reviewedStatus: req.body.reviewedStatus,
-            reviewedBy: req.admin.id,
-            reviewedAt: now(),
-          },
-        },
-        {
-          new: true,
-          runValidators: true,
-        }
-      ).lean();
-
-      return res.status(200).json({
-        success: true,
-        data: event,
-      });
-    } catch (error) {
-      safeErrorLog("LOGIN EVENT REVIEW ERROR:", error);
-      return res.status(500).json({
-        success: false,
-        message: "Unable to update login event review status.",
-      });
-    }
-  };
-
   return {
     createLoginEvent,
     getLoginEvents,
-    getSuspiciousLoginEvents,
-    getHighRiskLoginEvents,
     getLoginEvent,
     getLoginStats,
-    updateReviewStatus,
   };
 };
 

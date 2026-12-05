@@ -158,54 +158,34 @@ const LoginActivitySchema = new mongoose.Schema(
       },
     },
 
+    // Keep optional legacy fields readable without populating new events.
     riskScore: {
       type: Number,
       min: 0,
       max: 100,
-      default: function () {
-        return this.recordType === "login_event" ? 0 : undefined;
-      },
     },
 
     riskLevel: {
       type: String,
       enum: ["low", "medium", "high"],
-      default: function () {
-        return this.recordType === "login_event" ? "low" : undefined;
-      },
     },
 
     suspicious: {
       type: Boolean,
-      default: function () {
-        return this.recordType === "login_event" ? false : undefined;
-      },
     },
 
     riskReasons: {
       type: [String],
-      default: function () {
-        return this.recordType === "login_event" ? [] : undefined;
-      },
+      default: undefined,
     },
 
     aiAnalysis: {
       type: AIAnalysisSchema,
-      default: function () {
-        return this.recordType === "login_event"
-          ? { status: "not_requested" }
-          : undefined;
-      },
     },
 
     reviewedStatus: {
       type: String,
       enum: ["Unreviewed", "Reviewed", "Resolved"],
-      default: function () {
-        return this.recordType === "login_event"
-          ? "Unreviewed"
-          : undefined;
-      },
     },
 
     reviewedBy: String,
@@ -250,8 +230,8 @@ LoginActivitySchema.index({
 
 LoginActivitySchema.index({
   recordType: 1,
-  suspicious: 1,
-  riskLevel: 1,
+  ipAddress: 1,
+  loginStatus: 1,
   timestamp: -1,
 });
 

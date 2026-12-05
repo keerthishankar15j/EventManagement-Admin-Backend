@@ -320,7 +320,8 @@ test("LoginActivity retains snapshot defaults and validates login-event records"
     recordType: "login_event",
     eventId: validEvent.eventId,
     userId: null,
-    email: validEvent.userEmail,
+    email: null,
+    userEmail: null,
     loginStatus: "failure",
     loginMethod: "password",
     ipAddress: validEvent.ipAddress,
@@ -336,6 +337,19 @@ test("LoginActivity retains snapshot defaults and validates login-event records"
   assert.equal(snapshot.status, "Active");
   await assert.doesNotReject(snapshot.validate());
   await assert.doesNotReject(loginEvent.validate());
+  assert.equal(loginEvent.riskScore, undefined);
+  assert.equal(loginEvent.riskLevel, undefined);
+  assert.equal(loginEvent.suspicious, undefined);
+  assert.equal(loginEvent.riskReasons, undefined);
+  assert.equal(loginEvent.aiAnalysis, undefined);
+  assert.equal(loginEvent.reviewedStatus, undefined);
+
+  const invalidSnapshot = new LoginActivity({
+    recordType: "user_snapshot",
+    userId: "user-123",
+    name: "Example User",
+  });
+  await assert.rejects(invalidSnapshot.validate());
 
   const eventIdIndex = LoginActivity.schema
     .indexes()
@@ -370,13 +384,8 @@ test("controller stores an event once and conflicts on eventId reuse with change
   };
   const { createLoginEvent } = createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 20,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
     now: () => new Date("2026-12-05T08:01:00.000Z"),
+    scheduleReassessment: () => {},
   });
   const firstResponse = createResponse();
   const duplicateResponse = createResponse();
@@ -399,6 +408,8 @@ test("controller stores an event once and conflicts on eventId reuse with change
   assert.equal(duplicateResponse.payload.duplicate, true);
   assert.equal(conflictResponse.statusCode, 409);
   assert.equal(records.size, 1);
+  assert.equal(records.get(validEvent.eventId).riskScore, undefined);
+  assert.equal(records.get(validEvent.eventId).aiAnalysis, undefined);
 });
 
 test("controller handles concurrent same-content inserts as one event", async () => {
@@ -434,12 +445,7 @@ test("controller handles concurrent same-content inserts as one event", async ()
   };
   const { createLoginEvent } = createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 0,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
+    scheduleReassessment: () => {},
   });
   const firstResponse = createResponse();
   const concurrentResponse = createResponse();
@@ -470,12 +476,7 @@ test("controller deduplicates failed events without a known email", async () => 
   };
   const { createLoginEvent } = createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 0,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
+    scheduleReassessment: () => {},
   });
   const failedEvent = {
     ...validEvent,
@@ -510,12 +511,7 @@ test("controller returns a safe error when event storage fails", async (t) => {
   };
   const { createLoginEvent } = createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 0,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
+    scheduleReassessment: () => {},
   });
   const res = createResponse();
 

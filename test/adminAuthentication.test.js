@@ -154,12 +154,7 @@ const createPersistentPostApp = () => {
     "../src/Controller/SecurityEventController"
   ).createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 0,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
+    scheduleReassessment: () => {},
   });
   const app = express();
   app.use(
