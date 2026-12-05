@@ -12,16 +12,6 @@ const currentFields = new Set([
   "device",
   "browser",
 ]);
-const legacyFields = new Set([
-  "eventId",
-  "userId",
-  "userEmail",
-  "status",
-  "occurredAt",
-  "ipAddress",
-  "device",
-  "browser",
-]);
 const utcTimestampPattern =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -73,28 +63,14 @@ const validateLoginEvent = (body) => {
     };
   }
 
-  const hasLegacyFields =
-    Object.hasOwn(body, "status") ||
-    Object.hasOwn(body, "occurredAt");
-  const hasCurrentFields =
-    Object.hasOwn(body, "loginStatus") ||
-    Object.hasOwn(body, "loginMethod") ||
-    Object.hasOwn(body, "timestamp") ||
-    Object.hasOwn(body, "userAgent");
-
-  if (hasLegacyFields && hasCurrentFields) {
+  const bodyFields = Object.keys(body);
+  if (
+    bodyFields.length !== currentFields.size ||
+    bodyFields.some((field) => !currentFields.has(field))
+  ) {
     return {
       valid: false,
-      message: "Legacy and current login event fields cannot be mixed.",
-    };
-  }
-
-  const isLegacy = hasLegacyFields;
-  const allowedFields = isLegacy ? legacyFields : currentFields;
-  if (Object.keys(body).some((field) => !allowedFields.has(field))) {
-    return {
-      valid: false,
-      message: "Request body contains unsupported fields.",
+      message: "Request body contains unsupported fields or is missing required fields.",
     };
   }
 
@@ -115,7 +91,7 @@ const validateLoginEvent = (body) => {
     };
   }
 
-  const loginStatus = isLegacy ? body.status : body.loginStatus;
+  const loginStatus = body.loginStatus;
   if (loginStatus !== "success" && loginStatus !== "failure") {
     return {
       valid: false,
@@ -169,20 +145,15 @@ const validateLoginEvent = (body) => {
     };
   }
 
-  const userAgent = isLegacy ? null : body.userAgent;
-  if (
-    !isLegacy &&
-    !isBoundedString(userAgent, 1024)
-  ) {
+  const userAgent = body.userAgent;
+  if (!isBoundedString(userAgent, 1024)) {
     return {
       valid: false,
       message: "userAgent must be a non-empty string of at most 1024 characters.",
     };
   }
 
-  const timestamp = parseUtcTimestamp(
-    isLegacy ? body.occurredAt : body.timestamp
-  );
+  const timestamp = parseUtcTimestamp(body.timestamp);
   if (!timestamp) {
     return {
       valid: false,
@@ -190,14 +161,8 @@ const validateLoginEvent = (body) => {
     };
   }
 
-  const loginMethod = isLegacy
-    ? "unknown"
-    : body.loginMethod;
-  if (
-    !isLegacy &&
-    loginMethod !== "password" &&
-    loginMethod !== "google"
-  ) {
+  const loginMethod = body.loginMethod;
+  if (loginMethod !== "password" && loginMethod !== "google") {
     return {
       valid: false,
       message: "loginMethod must be password or google.",

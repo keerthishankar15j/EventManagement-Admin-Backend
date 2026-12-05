@@ -64,6 +64,31 @@ const createSecurityEventRouter = ({
     createEventHandler
   );
 
+  router.use((error, req, res, next) => {
+    if (res.headersSent) {
+      return res.end();
+    }
+
+    console.error(
+      "LOGIN EVENT REQUEST ERROR:",
+      error.name,
+      error.code
+    );
+    const status =
+      Number.isInteger(error.status) &&
+      error.status >= 400 &&
+      error.status < 500
+        ? error.status
+        : 500;
+    return res.status(status).json({
+      success: false,
+      message:
+        status < 500
+          ? "Invalid login event request."
+          : "Unable to process the login event.",
+    });
+  });
+
   return router;
 };
 
