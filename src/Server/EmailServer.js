@@ -17,18 +17,40 @@ const escapeHtml = (value) =>
 // GMAIL TRANSPORTER
 // =====================================================
 
-const transporter = nodemailer.createTransport({
-  service: "gmail",
+let transporter;
 
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-
-  connectionTimeout: 10000,
-  greetingTimeout: 10000,
-  socketTimeout: 20000,
+const getEmailCredentials = () => ({
+  user:
+    typeof process.env.EMAIL_USER === "string"
+      ? process.env.EMAIL_USER.trim()
+      : "",
+  pass:
+    typeof process.env.EMAIL_PASS === "string"
+      ? process.env.EMAIL_PASS.replace(/\s+/g, "")
+      : "",
 });
+
+const getEmailTransporter = (credentials) => {
+  if (!transporter) {
+    transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: credentials,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 20000,
+    });
+  }
+
+  return transporter;
+};
+
+const getEmailErrorMessage = (error) => {
+  if (error.code === "EAUTH" || error.responseCode === 535) {
+    return "Gmail authentication failed. Check EMAIL_USER and set EMAIL_PASS to an App Password generated for that same Google account.";
+  }
+
+  return error.message || "Email delivery failed";
+};
 
 // =====================================================
 // COMMON EMAIL FUNCTION
@@ -42,15 +64,17 @@ const sendEmail = async ({
   attachments,
 }) => {
   try {
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    const credentials = getEmailCredentials();
+
+    if (!credentials.user || !credentials.pass) {
       return {
         success: false,
         error: "Email service is not configured: EMAIL_USER or EMAIL_PASS is missing",
       };
     }
 
-    const info = await transporter.sendMail({
-      from: `"Eventora" <${process.env.EMAIL_USER}>`,
+    const info = await getEmailTransporter(credentials).sendMail({
+      from: `"Eventora" <${credentials.user}>`,
       to: to,
       subject: subject.replace(/[\r\n]+/g, " ").trim(),
       html: html,
@@ -68,15 +92,14 @@ const sendEmail = async ({
     };
 
   } catch (error) {
-
     console.error(
       "EMAIL SEND ERROR:",
-      error.message
+      error.code || error.message
     );
 
     return {
       success: false,
-      error: error.message,
+      error: getEmailErrorMessage(error),
     };
   }
 };
