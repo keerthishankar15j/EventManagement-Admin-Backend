@@ -1,41 +1,5 @@
 const mongoose = require("mongoose");
 
-const AIAnalysisSchema = new mongoose.Schema(
-  {
-    status: {
-      type: String,
-      enum: [
-        "not_requested",
-        "pending",
-        "completed",
-        "unavailable",
-        "not_configured",
-      ],
-      default: "not_requested",
-    },
-    explanation: {
-      type: String,
-      maxlength: 2000,
-    },
-    riskFactors: {
-      type: [String],
-      default: [],
-    },
-    recommendedAction: {
-      type: String,
-      maxlength: 1000,
-    },
-    securitySuggestions: {
-      type: [String],
-      default: [],
-    },
-    analyzedAt: Date,
-  },
-  {
-    _id: false,
-  }
-);
-
 const LoginActivitySchema = new mongoose.Schema(
   {
     recordType: {
@@ -157,59 +121,6 @@ const LoginActivitySchema = new mongoose.Schema(
         return this.recordType === "login_event";
       },
     },
-
-    riskScore: {
-      type: Number,
-      min: 0,
-      max: 100,
-      default: function () {
-        return this.recordType === "login_event" ? 0 : undefined;
-      },
-    },
-
-    riskLevel: {
-      type: String,
-      enum: ["low", "medium", "high"],
-      default: function () {
-        return this.recordType === "login_event" ? "low" : undefined;
-      },
-    },
-
-    suspicious: {
-      type: Boolean,
-      default: function () {
-        return this.recordType === "login_event" ? false : undefined;
-      },
-    },
-
-    riskReasons: {
-      type: [String],
-      default: function () {
-        return this.recordType === "login_event" ? [] : undefined;
-      },
-    },
-
-    aiAnalysis: {
-      type: AIAnalysisSchema,
-      default: function () {
-        return this.recordType === "login_event"
-          ? { status: "not_requested" }
-          : undefined;
-      },
-    },
-
-    reviewedStatus: {
-      type: String,
-      enum: ["Unreviewed", "Reviewed", "Resolved"],
-      default: function () {
-        return this.recordType === "login_event"
-          ? "Unreviewed"
-          : undefined;
-      },
-    },
-
-    reviewedBy: String,
-    reviewedAt: Date,
   },
   {
     timestamps: true,
@@ -245,13 +156,6 @@ LoginActivitySchema.index({
 LoginActivitySchema.index({
   recordType: 1,
   ipAddress: 1,
-  timestamp: -1,
-});
-
-LoginActivitySchema.index({
-  recordType: 1,
-  suspicious: 1,
-  riskLevel: 1,
   timestamp: -1,
 });
 
