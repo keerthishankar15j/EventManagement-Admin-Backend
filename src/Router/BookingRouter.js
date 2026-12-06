@@ -464,7 +464,8 @@ router.post(
 
       if (
         requestSourceId &&
-        String(requestSourceId) !== sourceBookingId
+        String(requestSourceId) !== sourceBookingId &&
+        String(requestBooking._id || "") !== sourceBookingId
       ) {
         return res.status(400).json({
           success: false,
@@ -472,10 +473,13 @@ router.post(
         });
       }
 
-      let booking =
-        await AdminBookingModel.findOne({
-          sourceBookingId,
-        });
+      let booking = await AdminBookingModel.findOne({
+        sourceBookingId,
+      });
+
+      if (!booking) {
+        booking = await AdminBookingModel.findById(sourceBookingId);
+      }
 
       if (!booking) {
         if (
@@ -506,11 +510,6 @@ router.post(
           message: "Cancelled bookings cannot receive confirmation emails.",
           emailSent: false,
         });
-      }
-
-      if (requestBooking.emailSent === true && !booking.emailSent) {
-        booking.emailSent = true;
-        await booking.save();
       }
 
       if (booking.emailSent) {
