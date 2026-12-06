@@ -55,12 +55,20 @@ const eventSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 1,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Ticket capacity must be a positive integer.",
+      },
     },
 
     ticketPrice: {
       type: Number,
       required: true,
       min: 0,
+      validate: {
+        validator: Number.isFinite,
+        message: "Ticket price must be a finite non-negative amount.",
+      },
     },
 
     image: {

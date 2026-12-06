@@ -4,9 +4,36 @@ const path = require("path");
 const fs = require("fs");
 
 const eventModel = require("../Model/EventModel");
+const AdminBookingModel = require("../Model/AdminBookingModel");
 const requireAdmin = require("../middleware/adminAuth");
+const {
+  getConfirmedBookedTicketCounts,
+  getTicketStatistics,
+  isValidCapacity,
+  isValidTicketPrice,
+} = require("../Controller/TicketStatisticsController");
 
 const router = express.Router();
+
+const parseTicketFields = (tickets, ticketPrice) => {
+  if (
+    (typeof tickets !== "string" && typeof tickets !== "number") ||
+    (typeof tickets === "string" && !tickets.trim()) ||
+    (typeof ticketPrice !== "string" && typeof ticketPrice !== "number") ||
+    (typeof ticketPrice === "string" && !ticketPrice.trim())
+  ) {
+    return null;
+  }
+
+  const capacity = Number(tickets);
+  const price = Number(ticketPrice);
+  if (!isValidCapacity(capacity) || !isValidTicketPrice(price)) {
+    return null;
+  }
+  return { capacity, price };
+};
+
+router.get("/ticket-statistics", requireAdmin, getTicketStatistics);
 
 // =====================================================
 // MULTER CONFIGURATION
@@ -53,6 +80,15 @@ router.post("/create", requireAdmin, upload.single("image"), async (req, res) =>
       });
     }
 
+    const ticketFields = parseTicketFields(tickets, ticketPrice);
+    if (!ticketFields) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "tickets must be a positive integer and ticketPrice must be a non-negative amount.",
+      });
+    }
+
     // Convert uploaded image to Base64
     const imageBase64 = `data:${req.file.mimetype};base64,${req.file.buffer.toString(
       "base64"
@@ -66,8 +102,8 @@ router.post("/create", requireAdmin, upload.single("image"), async (req, res) =>
       location,
       description,
       category,
-      tickets,
-      ticketPrice,
+      tickets: ticketFields.capacity,
+      ticketPrice: ticketFields.price,
       image: imageBase64,
     });
 
@@ -366,18 +402,6 @@ router.get("/get/:id", async (req, res) => {
 
 router.put("/update/:id", requireAdmin, upload.single("image"), async (req, res) => {
   try {
-    const {
-      name,
-      organizer,
-      date,
-      time,
-      location,
-      description,
-      category,
-      tickets,
-      ticketPrice,
-    } = req.body;
-
     const event = await eventModel.findById(req.params.id);
 
     if (!event) {
@@ -387,15 +411,74 @@ router.put("/update/:id", requireAdmin, upload.single("image"), async (req, res)
       });
     }
 
-    event.name = name;
-    event.organizer = organizer;
-    event.date = date;
-    event.time = time;
-    event.location = location;
-    event.description = description;
-    event.category = category;
-    event.tickets = tickets;
-    event.ticketPrice = ticketPrice;
+    for (const field of [
+      "name",
+      "organizer",
+      "date",
+      "time",
+      "location",
+      "description",
+      "category",
+    ]) {
+      if (req.body[field] !== undefined) {
+        event[field] = req.body[field];
+      }
+    }
+
+    if (
+      req.body.tickets !== undefined ||
+      req.body.ticketPrice !== undefined
+    ) {
+      const ticketFields = parseTicketFields(
+        req.body.tickets === undefined ? event.tickets : req.body.tickets,
+        req.body.ticketPrice === undefined
+          ? event.ticketPrice
+          : req.body.ticketPrice
+      );
+      if (!ticketFields) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "tickets must be a positive integer and ticketPrice must be a non-negative amount.",
+        });
+      }
+
+      if (req.body.tickets !== undefined) {
+        let bookedByEvent;
+        try {
+          bookedByEvent = await getConfirmedBookedTicketCounts(
+            event._id,
+            { BookingModel: AdminBookingModel }
+          );
+        } catch (error) {
+          console.error(
+            "EVENT CAPACITY VALIDATION ERROR:",
+            error.name,
+            error.code
+          );
+          return res.status(503).json({
+            success: false,
+            message: "Unable to validate existing ticket bookings.",
+          });
+        }
+
+        const bookedTickets = bookedByEvent.get(String(event._id)) || 0;
+        if (ticketFields.capacity < bookedTickets) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Ticket capacity cannot be reduced below confirmed bookings.",
+            data: {
+              totalTickets: event.tickets,
+              bookedTickets,
+            },
+          });
+        }
+      }
+
+      event.tickets = ticketFields.capacity;
+      event.ticketPrice = ticketFields.price;
+    }
 
     // New image uploaded
     if (req.file) {
