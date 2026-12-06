@@ -226,6 +226,7 @@ test("Gemini failure does not prevent event persistence or rule score storage", 
       recommendedAction: null,
       securitySuggestions: [],
     }),
+    scheduleReassessment: () => {},
   });
   const res = createResponse();
 

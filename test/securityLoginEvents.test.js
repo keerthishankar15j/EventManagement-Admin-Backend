@@ -376,6 +376,7 @@ test("controller stores an event once and conflicts on eventId reuse with change
       suspicious: false,
       riskReasons: [],
     }),
+    scheduleReassessment: () => {},
     now: () => new Date("2026-12-05T08:01:00.000Z"),
   });
   const firstResponse = createResponse();
@@ -440,6 +441,7 @@ test("controller handles concurrent same-content inserts as one event", async ()
       suspicious: false,
       riskReasons: [],
     }),
+    scheduleReassessment: () => {},
   });
   const firstResponse = createResponse();
   const concurrentResponse = createResponse();
@@ -476,6 +478,7 @@ test("controller deduplicates failed events without a known email", async () => 
       suspicious: false,
       riskReasons: [],
     }),
+    scheduleReassessment: () => {},
   });
   const failedEvent = {
     ...validEvent,
@@ -516,6 +519,7 @@ test("controller returns a safe error when event storage fails", async (t) => {
       suspicious: false,
       riskReasons: [],
     }),
+    scheduleReassessment: () => {},
   });
   const res = createResponse();
 
