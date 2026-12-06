@@ -370,13 +370,6 @@ test("controller stores an event once and conflicts on eventId reuse with change
   };
   const { createLoginEvent } = createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 20,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
-    scheduleReassessment: () => {},
     now: () => new Date("2026-12-05T08:01:00.000Z"),
   });
   const firstResponse = createResponse();
@@ -396,6 +389,8 @@ test("controller stores an event once and conflicts on eventId reuse with change
   );
 
   assert.equal(firstResponse.statusCode, 201);
+  assert.equal(records.get(validEvent.eventId).loginStatus, "success");
+  assert.equal(records.get(validEvent.eventId).loginMethod, "password");
   assert.equal(duplicateResponse.statusCode, 200);
   assert.equal(duplicateResponse.payload.duplicate, true);
   assert.equal(conflictResponse.statusCode, 409);
@@ -435,13 +430,6 @@ test("controller handles concurrent same-content inserts as one event", async ()
   };
   const { createLoginEvent } = createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 0,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
-    scheduleReassessment: () => {},
   });
   const firstResponse = createResponse();
   const concurrentResponse = createResponse();
@@ -472,13 +460,6 @@ test("controller deduplicates failed events without a known email", async () => 
   };
   const { createLoginEvent } = createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 0,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
-    scheduleReassessment: () => {},
   });
   const failedEvent = {
     ...validEvent,
@@ -513,13 +494,6 @@ test("controller returns a safe error when event storage fails", async (t) => {
   };
   const { createLoginEvent } = createSecurityEventController({
     LoginActivityModel: fakeModel,
-    assessRisk: async () => ({
-      riskScore: 0,
-      riskLevel: "low",
-      suspicious: false,
-      riskReasons: [],
-    }),
-    scheduleReassessment: () => {},
   });
   const res = createResponse();
 

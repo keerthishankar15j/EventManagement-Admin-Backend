@@ -462,7 +462,15 @@ router.put("/update/:id", requireAdmin, upload.single("image"), async (req, res)
           });
         }
 
-        const bookedTickets = bookedByEvent.get(String(event._id)) || 0;
+        const bookedTickets = bookedByEvent.has(String(event._id))
+          ? bookedByEvent.get(String(event._id))
+          : 0;
+        if (!Number.isSafeInteger(bookedTickets) || bookedTickets < 0) {
+          return res.status(503).json({
+            success: false,
+            message: "Unable to validate existing ticket bookings.",
+          });
+        }
         if (ticketFields.capacity < bookedTickets) {
           return res.status(409).json({
             success: false,

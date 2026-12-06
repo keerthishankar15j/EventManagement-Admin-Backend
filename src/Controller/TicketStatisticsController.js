@@ -13,15 +13,29 @@ const getConfirmedBookedTicketCounts = async (
 ) => {
   const match = {
     status: "Confirmed",
-    eventId: { $ne: null },
-    numberOfTickets: { $gt: 0 },
+    eventId:
+      eventId === undefined ? { $type: "objectId" } : eventId,
+    sourceBookingId: { $type: "objectId" },
+    numberOfTickets: { $type: "number", $gt: 0 },
   };
-  if (eventId !== undefined) {
-    match.eventId = eventId;
-  }
 
   const results = await bookingModel.aggregate([
     { $match: match },
+    {
+      $match: {
+        $expr: {
+          $eq: ["$numberOfTickets", { $trunc: "$numberOfTickets" }],
+        },
+      },
+    },
+    { $sort: { updatedAt: -1, createdAt: -1, _id: 1 } },
+    {
+      $group: {
+        _id: "$sourceBookingId",
+        eventId: { $first: "$eventId" },
+        numberOfTickets: { $first: "$numberOfTickets" },
+      },
+    },
     {
       $group: {
         _id: "$eventId",
@@ -32,7 +46,10 @@ const getConfirmedBookedTicketCounts = async (
   return new Map(
     results.map((result) => [
       String(result._id),
-      Number(result.bookedTickets),
+      Number.isSafeInteger(result.bookedTickets) &&
+      result.bookedTickets >= 0
+        ? result.bookedTickets
+        : null,
     ])
   );
 };
@@ -62,49 +79,101 @@ const createTicketStatisticsController = ({
         totalTicketValue: 0,
         totalConfirmedBookingRevenue: 0,
       };
+      let hasInvalidCapacity = false;
+      let hasInvalidPrice = false;
+      let hasInvalidBookingCount = false;
 
       const data = events.map((event) => {
         const eventId = String(event._id);
-        const totalTickets = Number(event.tickets);
-        const ticketPrice = Number(event.ticketPrice);
-        if (
-          !isValidCapacity(totalTickets) ||
-          !isValidTicketPrice(ticketPrice)
-        ) {
-          throw new TypeError(
-            "An event has invalid ticket capacity or price data."
-          );
-        }
-
-        const bookedTickets = bookedByEvent.get(eventId) || 0;
-        const remainingTickets = Math.max(0, totalTickets - bookedTickets);
-        const totalTicketValue = totalTickets * ticketPrice;
-        const bookedRevenue = bookedTickets * ticketPrice;
+        const totalTickets = isValidCapacity(event.tickets)
+          ? event.tickets
+          : null;
+        const rawTicketPrice = event.ticketPrice;
+        const ticketPrice = isValidTicketPrice(rawTicketPrice)
+          ? rawTicketPrice
+          : null;
+        const rawBookedTickets = bookedByEvent.has(eventId)
+          ? bookedByEvent.get(eventId)
+          : 0;
+        const bookedTickets = Number.isSafeInteger(rawBookedTickets) &&
+          rawBookedTickets >= 0
+          ? rawBookedTickets
+          : null;
+        const remainingTickets =
+          totalTickets !== null && bookedTickets !== null
+            ? Math.max(0, totalTickets - bookedTickets)
+            : null;
+        const totalTicketValue =
+          totalTickets !== null && ticketPrice !== null
+            ? totalTickets * ticketPrice
+            : null;
+        const bookedRevenue =
+          bookedTickets !== null && ticketPrice !== null
+            ? bookedTickets * ticketPrice
+            : null;
         const availabilityStatus =
-          bookedTickets > totalTickets
-            ? "Over Capacity"
-            : remainingTickets === 0
-              ? "Sold Out"
-              : "Available";
+          remainingTickets === null
+            ? "Unavailable"
+            : bookedTickets > totalTickets
+              ? "Over Capacity"
+              : remainingTickets === 0
+                ? "Sold Out"
+                : "Available";
 
-        summary.totalTicketCapacity += totalTickets;
-        summary.totalBookedTickets += bookedTickets;
-        summary.totalRemainingTickets += remainingTickets;
-        summary.totalTicketValue += totalTicketValue;
-        summary.totalConfirmedBookingRevenue += bookedRevenue;
+        if (totalTickets === null) {
+          hasInvalidCapacity = true;
+        } else {
+          summary.totalTicketCapacity += totalTickets;
+        }
+        if (bookedTickets === null) {
+          hasInvalidBookingCount = true;
+        } else {
+          summary.totalBookedTickets += bookedTickets;
+        }
+        if (remainingTickets === null) {
+          hasInvalidCapacity = true;
+        } else {
+          summary.totalRemainingTickets += remainingTickets;
+        }
+        if (ticketPrice === null) {
+          hasInvalidPrice = true;
+        }
+        if (totalTicketValue !== null) {
+          summary.totalTicketValue += totalTicketValue;
+        }
+        if (bookedRevenue !== null) {
+          summary.totalConfirmedBookingRevenue += bookedRevenue;
+        }
 
         return {
           eventId,
-          eventName: event.name,
+          eventName: typeof event.name === "string" ? event.name : null,
           totalTickets,
           bookedTickets,
           remainingTickets,
           ticketPrice,
+          ticketPriceStatus:
+            ticketPrice === null ? "unavailable" : "available",
           totalTicketValue,
           bookedRevenue,
           availabilityStatus,
         };
       });
+
+      if (hasInvalidCapacity) {
+        summary.totalTicketCapacity = null;
+        summary.totalRemainingTickets = null;
+        summary.totalTicketValue = null;
+      }
+      if (hasInvalidBookingCount) {
+        summary.totalBookedTickets = null;
+        summary.totalRemainingTickets = null;
+        summary.totalConfirmedBookingRevenue = null;
+      }
+      if (hasInvalidPrice) {
+        summary.totalTicketValue = null;
+        summary.totalConfirmedBookingRevenue = null;
+      }
 
       return res.status(200).json({
         success: true,

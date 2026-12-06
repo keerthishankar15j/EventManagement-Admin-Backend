@@ -82,9 +82,22 @@ test("confirmed booking aggregation sums ticket quantities and excludes other st
   assert.deepEqual(pipeline[0].$match, {
     status: "Confirmed",
     eventId: "event-1",
-    numberOfTickets: { $gt: 0 },
+    sourceBookingId: { $type: "objectId" },
+    numberOfTickets: { $type: "number", $gt: 0 },
   });
-  assert.deepEqual(pipeline[1].$group, {
+  assert.deepEqual(pipeline[1], {
+    $match: {
+      $expr: {
+        $eq: ["$numberOfTickets", { $trunc: "$numberOfTickets" }],
+      },
+    },
+  });
+  assert.deepEqual(pipeline[3].$group, {
+    _id: "$sourceBookingId",
+    eventId: { $first: "$eventId" },
+    numberOfTickets: { $first: "$numberOfTickets" },
+  });
+  assert.deepEqual(pipeline[4].$group, {
     _id: "$eventId",
     bookedTickets: { $sum: "$numberOfTickets" },
   });
@@ -130,6 +143,7 @@ test("ticket statistics calculate per-event and dashboard totals from confirmed 
       bookedTickets: 18,
       remainingTickets: 2,
       ticketPrice: 15,
+      ticketPriceStatus: "available",
       totalTicketValue: 300,
       bookedRevenue: 270,
       availabilityStatus: "Available",
@@ -141,6 +155,7 @@ test("ticket statistics calculate per-event and dashboard totals from confirmed 
       bookedTickets: 12,
       remainingTickets: 0,
       ticketPrice: 0,
+      ticketPriceStatus: "available",
       totalTicketValue: 0,
       bookedRevenue: 0,
       availabilityStatus: "Over Capacity",
@@ -156,26 +171,122 @@ test("ticket statistics calculate per-event and dashboard totals from confirmed 
   });
 });
 
+test("missing and invalid prices stay null while an explicit zero remains free", async () => {
+  const controller = createTicketStatisticsController({
+    EventModel: {
+      find: () =>
+        createEventQuery([
+          { _id: "missing", name: "Missing price", tickets: 10 },
+          {
+            _id: "null",
+            name: "Null price",
+            tickets: 10,
+            ticketPrice: null,
+          },
+          {
+            _id: "invalid",
+            name: "Invalid price",
+            tickets: 10,
+            ticketPrice: "0",
+          },
+          {
+            _id: "free",
+            name: "Free event",
+            tickets: 10,
+            ticketPrice: 0,
+          },
+        ]),
+    },
+    BookingModel: {
+      aggregate: async () => [],
+    },
+  });
+  const response = createResponse();
+
+  await controller.getTicketStatistics({}, response);
+
+  assert.equal(response.statusCode, 200);
+  for (const event of response.payload.data.slice(0, 3)) {
+    assert.equal(event.ticketPrice, null);
+    assert.equal(event.ticketPriceStatus, "unavailable");
+    assert.equal(event.totalTicketValue, null);
+    assert.equal(event.bookedRevenue, null);
+  }
+  assert.equal(response.payload.data[3].ticketPrice, 0);
+  assert.equal(response.payload.data[3].totalTicketValue, 0);
+  assert.equal(response.payload.data[3].bookedRevenue, 0);
+  assert.equal(response.payload.summary.totalTicketValue, null);
+  assert.equal(
+    response.payload.summary.totalConfirmedBookingRevenue,
+    null
+  );
+});
+
 test("ticket statistics route requires Admin authentication", async (t) => {
   const secret = "test-only-admin-secret-for-ticket-statistics";
   const previousSecret = process.env.JWT_SECRET;
+  const originalFind = EventModel.find;
+  const originalAggregate = BookingModel.aggregate;
   process.env.JWT_SECRET = secret;
+  EventModel.find = () =>
+    createEventQuery([
+      {
+        _id: "event-route-test",
+        name: "Route test event",
+        tickets: 5,
+        ticketPrice: 20,
+      },
+    ]);
+  BookingModel.aggregate = async () => [
+    { _id: "event-route-test", bookedTickets: 2 },
+  ];
   t.after(() => {
     if (previousSecret === undefined) {
       delete process.env.JWT_SECRET;
     } else {
       process.env.JWT_SECRET = previousSecret;
     }
+    EventModel.find = originalFind;
+    BookingModel.aggregate = originalAggregate;
   });
 
   const app = express();
   app.use("/events", EventRouter);
+  const token = jwt.sign(
+    {
+      id: "admin-123",
+      email: "admin@example.com",
+      role: "admin",
+    },
+    secret,
+    { expiresIn: "5m" }
+  );
   await withServer(app, async (baseUrl) => {
     const unauthenticated = await fetch(
       `${baseUrl}/events/ticket-statistics`
     );
     assert.equal(unauthenticated.status, 401);
+
+    const invalidToken = await fetch(
+      `${baseUrl}/events/ticket-statistics`,
+      { headers: { Authorization: "Bearer invalid-token" } }
+    );
+    assert.equal(invalidToken.status, 401);
+
+    const authorized = await fetch(
+      `${baseUrl}/events/ticket-statistics`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(authorized.status, 200);
+    const payload = await authorized.json();
+    assert.equal(payload.data[0].bookedTickets, 2);
+    assert.equal(payload.data[0].bookedRevenue, 40);
   });
+});
+
+test("ticket statistics use the existing Event and AdminBooking collections", () => {
+  assert.equal(EventModel.collection.collectionName, "events");
+  assert.equal(BookingModel.collection.collectionName, "adminbookings");
 });
 
 test("event capacity cannot be reduced below confirmed booking quantities", async (t) => {
