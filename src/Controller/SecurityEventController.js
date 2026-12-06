@@ -1,4 +1,5 @@
 const LoginActivity = require("../Model/LoginActivityModel");
+const { waitUntil } = require("@vercel/functions");
 const validateLoginEvent = require("../Utils/loginEventValidation");
 const {
   assessLoginRisk,
@@ -6,6 +7,9 @@ const {
 const {
   analyzeSuspiciousLogin,
 } = require("../Service/GeminiAnalysisService");
+const {
+  reassessUser: defaultReassessUser,
+} = require("../Service/SuspiciousUserDetectionService");
 
 const isSameEvent = (storedEvent, event) => {
   const storedTimestamp = new Date(
@@ -141,6 +145,16 @@ const createSecurityEventController = ({
   validateEvent = validateLoginEvent,
   assessRisk = assessLoginRisk,
   analyzeEvent = analyzeSuspiciousLogin,
+  reassessUser = defaultReassessUser,
+  scheduleReassessment = (task) => {
+    if (process.env.VERCEL) {
+      waitUntil(task());
+      return;
+    }
+    setImmediate(() => {
+      void task();
+    });
+  },
   now = () => new Date(),
 } = {}) => {
   let indexesReady;
@@ -153,6 +167,29 @@ const createSecurityEventController = ({
       });
     }
     return indexesReady;
+  };
+
+  const scheduleUserReassessment = (event) => {
+    if (!event.userId && !event.userEmail) {
+      return;
+    }
+
+    try {
+      scheduleReassessment(() =>
+        Promise.resolve()
+          .then(() =>
+            reassessUser({
+              userId: event.userId,
+              userEmail: event.userEmail,
+            })
+          )
+          .catch((error) =>
+            safeErrorLog("SUSPICIOUS USER REASSESSMENT ERROR:", error)
+          )
+      );
+    } catch (error) {
+      safeErrorLog("SUSPICIOUS USER REASSESSMENT SCHEDULING ERROR:", error);
+    }
   };
 
   const createLoginEvent = async (req, res) => {
@@ -222,6 +259,7 @@ const createSecurityEventController = ({
       };
 
       const savedEvent = await LoginActivityModel.create(record);
+      scheduleUserReassessment(event);
       let aiAnalysis = record.aiAnalysis;
 
       if (risk.suspicious) {

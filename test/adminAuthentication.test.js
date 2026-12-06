@@ -160,6 +160,7 @@ const createPersistentPostApp = () => {
       suspicious: false,
       riskReasons: [],
     }),
+    scheduleReassessment: () => {},
   });
   const app = express();
   app.use(
