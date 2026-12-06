@@ -274,13 +274,30 @@ router.post(
       // CHECK DUPLICATE BOOKING
       // =================================================
 
-      const existingBooking =
+      let existingBooking =
         await AdminBookingModel.findOne({
           sourceBookingId:
             bookingData.sourceBookingId,
         });
 
+      if (
+        !existingBooking &&
+        mongoose.Types.ObjectId.isValid(bookingData.sourceBookingId)
+      ) {
+        existingBooking = await AdminBookingModel.findById(
+          bookingData.sourceBookingId
+        );
+      }
+
       if (existingBooking) {
+        existingBooking.set(
+          toAdminBookingData(
+            bookingData,
+            existingBooking.emailSent
+          )
+        );
+        await existingBooking.save();
+
         console.log(
           "BOOKING ALREADY EXISTS:",
           existingBooking._id
@@ -291,6 +308,7 @@ router.post(
         };
 
         if (
+          bookingData.sendConfirmationEmail !== false &&
           !existingBooking.emailSent &&
           existingBooking.status === "Confirmed"
         ) {
@@ -308,9 +326,13 @@ router.post(
         return res.status(200).json({
           success: true,
           alreadyExists: true,
-          message: emailResult.success
-            ? "Booking already stored and confirmation email sent"
-            : "Booking already stored, but confirmation email could not be sent",
+          message:
+            bookingData.sendConfirmationEmail === false ||
+            existingBooking.status === "Cancelled"
+              ? "Booking synchronized successfully"
+              : emailResult.success
+                ? "Booking already stored and confirmation email sent"
+                : "Booking already stored, but confirmation email could not be sent",
           emailSent: emailResult.success,
           ...(!emailResult.success && {
             emailError: emailResult.error,
@@ -352,7 +374,11 @@ router.post(
         success: booking.emailSent,
       };
 
-      if (!booking.emailSent) {
+      if (
+        bookingData.sendConfirmationEmail !== false &&
+        !booking.emailSent &&
+        booking.status === "Confirmed"
+      ) {
         emailResult =
           await sendBookingConfirmationEmail(
             booking
@@ -376,9 +402,13 @@ router.post(
       return res.status(201).json({
         success: true,
         alreadyExists: false,
-        message: emailResult.success
-          ? "Booking stored and confirmation email sent"
-          : "Booking stored, but confirmation email could not be sent",
+        message:
+          bookingData.sendConfirmationEmail === false ||
+          booking.status === "Cancelled"
+            ? "Booking synchronized successfully"
+            : emailResult.success
+              ? "Booking stored and confirmation email sent"
+              : "Booking stored, but confirmation email could not be sent",
         emailSent: emailResult.success,
         ...(!emailResult.success && {
           emailError: emailResult.error,
