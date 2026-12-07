@@ -268,11 +268,18 @@ app.get(
         error.message
       );
 
-      return res.status(500).json({
+      const missingDatabaseConfiguration =
+        error.message ===
+        "MONGO_URI is missing in Vercel Environment Variables";
+
+      return res.status(
+        missingDatabaseConfiguration ? 503 : 500
+      ).json({
         success: false,
         message:
-          "Database connection failed",
-        error: error.message,
+          missingDatabaseConfiguration
+            ? "Database is not configured"
+            : "Database connection failed",
       });
     }
   }
@@ -306,9 +313,7 @@ app.use(
 
       return res.status(500).json({
         success: false,
-        message:
-          "Booking database connection failed",
-        error: error.message,
+        message: "Booking database connection failed",
       });
     }
   }
@@ -347,9 +352,7 @@ app.use(
 
       return res.status(500).json({
         success: false,
-        message:
-          "Database connection failed",
-        error: error.message,
+        message: "Database connection failed",
       });
     }
   }
