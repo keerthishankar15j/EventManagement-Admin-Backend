@@ -9,6 +9,7 @@ const BookingModel = require("../src/Model/AdminBookingModel");
 const EventRouter = require("../src/Router/EventRouter");
 const {
   createTicketStatisticsController,
+  getConfirmedBookingStatistics,
   getConfirmedBookedTicketCounts,
 } = require("../src/Controller/TicketStatisticsController");
 
@@ -82,7 +83,6 @@ test("confirmed booking aggregation sums ticket quantities and excludes other st
   assert.deepEqual(pipeline[0].$match, {
     status: "Confirmed",
     eventId: "event-1",
-    sourceBookingId: { $type: "objectId" },
     numberOfTickets: { $type: "number", $gt: 0 },
   });
   assert.deepEqual(pipeline[1], {
@@ -93,15 +93,150 @@ test("confirmed booking aggregation sums ticket quantities and excludes other st
     },
   });
   assert.deepEqual(pipeline[3].$group, {
-    _id: "$sourceBookingId",
+    _id: {
+      $ifNull: ["$sourceBookingId", "$_id"],
+    },
     eventId: { $first: "$eventId" },
     numberOfTickets: { $first: "$numberOfTickets" },
-  });
-  assert.deepEqual(pipeline[4].$group, {
-    _id: "$eventId",
-    bookedTickets: { $sum: "$numberOfTickets" },
+    totalAmount: { $first: "$totalAmount" },
   });
   assert.equal(counts.get("event-1"), 5);
+});
+
+test("ticket statistics merge source and synchronized bookings without duplicates", async () => {
+  const sourceRows = [
+    {
+      _id: "source-one",
+      eventId: "event-one",
+      numberOfTickets: 1,
+      totalAmount: 10,
+    },
+    {
+      _id: "source-two-a",
+      eventId: "event-two",
+      numberOfTickets: 1,
+      totalAmount: 10,
+    },
+    {
+      _id: "source-two-b",
+      eventId: "event-two",
+      numberOfTickets: 1,
+      totalAmount: 10,
+    },
+    {
+      _id: "source-three",
+      eventId: "event-three",
+      numberOfTickets: 3,
+      totalAmount: 30,
+    },
+    {
+      _id: "source-full",
+      eventId: "event-full",
+      numberOfTickets: 5,
+      totalAmount: 50,
+    },
+  ];
+
+  const statistics = await getConfirmedBookingStatistics(undefined, {
+    TicketCollection: {
+      aggregate: () => ({
+        toArray: async () => sourceRows,
+      }),
+    },
+    BookingModel: {
+      aggregate: async () => [
+        {
+          _id: "source-one",
+          eventId: "event-one",
+          numberOfTickets: 1,
+          totalAmount: 10,
+        },
+      ],
+    },
+  });
+
+  assert.deepEqual(statistics.get("event-one"), {
+    bookedTickets: 1,
+    bookedRevenue: 10,
+  });
+  assert.deepEqual(statistics.get("event-two"), {
+    bookedTickets: 2,
+    bookedRevenue: 20,
+  });
+  assert.deepEqual(statistics.get("event-three"), {
+    bookedTickets: 3,
+    bookedRevenue: 30,
+  });
+  assert.deepEqual(statistics.get("event-full"), {
+    bookedTickets: 5,
+    bookedRevenue: 50,
+  });
+  assert.equal(statistics.has("event-cancelled"), false);
+});
+
+test("ticket statistics return remaining tickets and actual confirmed revenue", async () => {
+  const sourceRows = [
+    {
+      _id: "source-one",
+      eventId: "event-one",
+      numberOfTickets: 1,
+      totalAmount: 10,
+    },
+    {
+      _id: "source-full",
+      eventId: "event-full",
+      numberOfTickets: 5,
+      totalAmount: 50,
+    },
+  ];
+  const controller = createTicketStatisticsController({
+    EventModel: {
+      find: () =>
+        createEventQuery([
+          {
+            _id: "event-one",
+            name: "Code Clash",
+            tickets: 5,
+            ticketPrice: 10,
+          },
+          {
+            _id: "event-full",
+            name: "Sold Out Event",
+            tickets: 5,
+            ticketPrice: 10,
+          },
+        ]),
+    },
+    TicketCollection: {
+      aggregate: () => ({
+        toArray: async () => sourceRows,
+      }),
+    },
+    BookingModel: {
+      aggregate: async () => [],
+    },
+  });
+  const response = createResponse();
+
+  await controller.getTicketStatistics({}, response);
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.payload.data[0], {
+    eventId: "event-one",
+    eventName: "Code Clash",
+    totalTickets: 5,
+    bookedTickets: 1,
+    remainingTickets: 4,
+    ticketPrice: 10,
+    ticketPriceStatus: "available",
+    totalTicketValue: 50,
+    bookedRevenue: 10,
+    availabilityStatus: "Available",
+  });
+  assert.equal(response.payload.data[1].remainingTickets, 0);
+  assert.equal(response.payload.data[1].bookedTickets, 5);
+  assert.equal(response.payload.data[1].bookedRevenue, 50);
+  assert.equal(response.payload.data[1].availabilityStatus, "Sold Out");
 });
 
 test("ticket statistics calculate per-event and dashboard totals from confirmed quantities", async () => {
@@ -125,8 +260,16 @@ test("ticket statistics calculate per-event and dashboard totals from confirmed 
     },
     BookingModel: {
       aggregate: async () => [
-        { _id: "event-1", bookedTickets: 18 },
-        { _id: "event-2", bookedTickets: 12 },
+        {
+          _id: "event-1",
+          bookedTickets: 18,
+          bookedRevenue: 270,
+        },
+        {
+          _id: "event-2",
+          bookedTickets: 12,
+          bookedRevenue: 0,
+        },
       ],
     },
   });
@@ -238,7 +381,12 @@ test("ticket statistics route requires Admin authentication", async (t) => {
       },
     ]);
   BookingModel.aggregate = async () => [
-    { _id: "event-route-test", bookedTickets: 2 },
+    {
+      _id: "source-route-test",
+      eventId: "event-route-test",
+      numberOfTickets: 2,
+      totalAmount: 40,
+    },
   ];
   t.after(() => {
     if (previousSecret === undefined) {
@@ -310,7 +458,12 @@ test("event capacity cannot be reduced below confirmed booking quantities", asyn
   process.env.JWT_SECRET = secret;
   EventModel.findById = async () => event;
   BookingModel.aggregate = async () => [
-    { _id: "event-capacity-test", bookedTickets: 8 },
+    {
+      _id: "source-capacity-test",
+      eventId: "event-capacity-test",
+      numberOfTickets: 8,
+      totalAmount: 80,
+    },
   ];
 
   t.after(() => {

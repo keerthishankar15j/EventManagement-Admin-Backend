@@ -1,5 +1,6 @@
 const EventModel = require("../Model/EventModel");
 const BookingModel = require("../Model/AdminBookingModel");
+const mongoose = require("mongoose");
 
 const isValidCapacity = (value) =>
   Number.isSafeInteger(value) && value > 0;
@@ -7,20 +8,48 @@ const isValidCapacity = (value) =>
 const isValidTicketPrice = (value) =>
   Number.isFinite(value) && value >= 0;
 
-const getConfirmedBookedTicketCounts = async (
+const getEventIdMatch = (eventId) => {
+  if (eventId === undefined) {
+    return {};
+  }
+
+  if (mongoose.Types.ObjectId.isValid(eventId)) {
+    return {
+      eventId: {
+        $in: [
+          String(eventId),
+          new mongoose.Types.ObjectId(String(eventId)),
+        ],
+      },
+    };
+  }
+
+  return { eventId: String(eventId) };
+};
+
+const getConfirmedBookingStatistics = async (
   eventId,
-  { BookingModel: bookingModel = BookingModel } = {}
+  {
+    BookingModel: bookingModel = BookingModel,
+    TicketCollection: ticketCollection,
+  } = {}
 ) => {
-  const match = {
+  const sourceCollection =
+    ticketCollection ||
+    (
+      mongoose.connection.readyState === 1
+        ? mongoose.connection.db.collection("booktickets")
+        : null
+    );
+
+  const baseMatch = {
     status: "Confirmed",
-    eventId:
-      eventId === undefined ? { $type: "objectId" } : eventId,
-    sourceBookingId: { $type: "objectId" },
     numberOfTickets: { $type: "number", $gt: 0 },
+    ...getEventIdMatch(eventId),
   };
 
-  const results = await bookingModel.aggregate([
-    { $match: match },
+  const sourcePipeline = [
+    { $match: baseMatch },
     {
       $match: {
         $expr: {
@@ -28,28 +57,136 @@ const getConfirmedBookedTicketCounts = async (
         },
       },
     },
-    { $sort: { updatedAt: -1, createdAt: -1, _id: 1 } },
+    { $sort: { updatedAt: -1, createdAt: -1, _id: -1 } },
     {
       $group: {
-        _id: "$sourceBookingId",
+        _id: "$_id",
         eventId: { $first: "$eventId" },
         numberOfTickets: { $first: "$numberOfTickets" },
+        totalAmount: { $first: "$totalAmount" },
       },
     },
+  ];
+
+  const sourceRows = sourceCollection
+    ? await sourceCollection.aggregate(sourcePipeline).toArray()
+    : [];
+
+  const adminPipeline = [
+    { $match: baseMatch },
+    {
+      $match: {
+        $expr: {
+          $eq: ["$numberOfTickets", { $trunc: "$numberOfTickets" }],
+        },
+      },
+    },
+    { $sort: { updatedAt: -1, createdAt: -1, _id: -1 } },
     {
       $group: {
-        _id: "$eventId",
-        bookedTickets: { $sum: "$numberOfTickets" },
+        _id: {
+          $ifNull: ["$sourceBookingId", "$_id"],
+        },
+        eventId: { $first: "$eventId" },
+        numberOfTickets: { $first: "$numberOfTickets" },
+        totalAmount: { $first: "$totalAmount" },
       },
     },
-  ]);
+  ];
+
+  const adminRows = await bookingModel.aggregate(adminPipeline);
+
+  const sourceIds = new Set(
+    sourceRows
+      .map((row) => String(row._id))
+      .filter((identity) => identity)
+  );
+
+  const statistics = new Map();
+
+  const addRow = (row) => {
+    if (
+      row.eventId === undefined ||
+      row.eventId === null
+    ) {
+      return;
+    }
+
+    const ticketCount = Number(row.numberOfTickets);
+    const revenue = Number(row.totalAmount);
+    if (
+      !Number.isSafeInteger(ticketCount) ||
+      ticketCount <= 0
+    ) {
+      return;
+    }
+
+    const eventKey = String(row.eventId);
+    const current = statistics.get(eventKey) || {
+      bookedTickets: 0,
+      bookedRevenue: 0,
+    };
+
+    current.bookedTickets += ticketCount;
+    if (Number.isFinite(revenue) && revenue >= 0) {
+      current.bookedRevenue += revenue;
+    }
+
+    statistics.set(eventKey, current);
+  };
+
+  for (const row of sourceRows) {
+    addRow(row);
+  }
+
+  for (const row of adminRows) {
+    const identity =
+      row.identity ||
+      row.sourceBookingId ||
+      row._id;
+
+    if (
+      identity !== undefined &&
+      identity !== null &&
+      sourceIds.has(String(identity))
+    ) {
+      continue;
+    }
+
+    if (row.eventId !== undefined) {
+      addRow(row);
+    } else if (
+      row._id !== undefined &&
+      Number.isSafeInteger(row.bookedTickets)
+    ) {
+      const eventKey = String(row._id);
+      statistics.set(eventKey, {
+        bookedTickets: row.bookedTickets,
+        bookedRevenue:
+          Number.isFinite(row.bookedRevenue) &&
+          row.bookedRevenue >= 0
+            ? row.bookedRevenue
+            : 0,
+      });
+    }
+  }
+
+  return statistics;
+};
+
+const getConfirmedBookedTicketCounts = async (
+  eventId,
+  options = {}
+) => {
+  const statistics = await getConfirmedBookingStatistics(
+    eventId,
+    options
+  );
+
   return new Map(
-    results.map((result) => [
-      String(result._id),
-      Number.isSafeInteger(result.bookedTickets) &&
-      result.bookedTickets >= 0
-        ? result.bookedTickets
-        : null,
+    [...statistics].map(([eventKey, value]) => [
+      eventKey,
+      value.bookedTickets,
     ])
   );
 };
@@ -57,6 +194,7 @@ const getConfirmedBookedTicketCounts = async (
 const createTicketStatisticsController = ({
   EventModel: eventModel = EventModel,
   BookingModel: bookingModel = BookingModel,
+  TicketCollection: ticketCollection,
 } = {}) => {
   const getTicketStatistics = async (req, res) => {
     try {
@@ -66,8 +204,9 @@ const createTicketStatisticsController = ({
           .select("-image -__v")
           .sort({ createdAt: -1 })
           .lean(),
-        getConfirmedBookedTicketCounts(undefined, {
+        getConfirmedBookingStatistics(undefined, {
           BookingModel: bookingModel,
+          TicketCollection: ticketCollection,
         }),
       ]);
 
@@ -92,9 +231,11 @@ const createTicketStatisticsController = ({
         const ticketPrice = isValidTicketPrice(rawTicketPrice)
           ? rawTicketPrice
           : null;
-        const rawBookedTickets = bookedByEvent.has(eventId)
-          ? bookedByEvent.get(eventId)
-          : 0;
+        const bookingStatistics = bookedByEvent.get(eventId) || {
+          bookedTickets: 0,
+          bookedRevenue: 0,
+        };
+        const rawBookedTickets = bookingStatistics.bookedTickets;
         const bookedTickets = Number.isSafeInteger(rawBookedTickets) &&
           rawBookedTickets >= 0
           ? rawBookedTickets
@@ -108,8 +249,11 @@ const createTicketStatisticsController = ({
             ? totalTickets * ticketPrice
             : null;
         const bookedRevenue =
-          bookedTickets !== null && ticketPrice !== null
-            ? bookedTickets * ticketPrice
+          bookedTickets !== null &&
+          ticketPrice !== null &&
+          Number.isFinite(bookingStatistics.bookedRevenue) &&
+          bookingStatistics.bookedRevenue >= 0
+            ? bookingStatistics.bookedRevenue
             : null;
         const availabilityStatus =
           remainingTickets === null
@@ -196,6 +340,7 @@ const defaultController = createTicketStatisticsController();
 
 module.exports = {
   createTicketStatisticsController,
+  getConfirmedBookingStatistics,
   getConfirmedBookedTicketCounts,
   getTicketStatistics: defaultController.getTicketStatistics,
   isValidCapacity,
