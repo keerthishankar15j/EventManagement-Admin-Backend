@@ -8,36 +8,39 @@ const nodemailer = require("nodemailer");
 const AdminBookingModel = require("../src/Model/AdminBookingModel");
 const bookingRouter = require("../src/Router/BookingRouter");
 
-test("Admin booking schema retains booking person and extra attendee registration fields", async () => {
+test("Admin booking schema retains the User booking shape and unmodeled registration data", async () => {
   const booking = new AdminBookingModel({
     sourceBookingId: "67a123456789012345678901",
-    bookingId: "67a123456789012345678901",
+    userId: "67a123456789012345678904",
     userName: "Account Holder",
     userEmail: "holder@example.test",
-    userPhone: "555-0100",
-    bookedBy: {
-      userId: "67a123456789012345678904",
-      name: "Account Holder",
-      email: "holder@example.test",
-      phone: "555-0100",
-    },
+    eventId: "67a123456789012345678902",
     eventName: "Sample event",
     numberOfTickets: 3,
-    ticketQuantity: 3,
     attendees: [
       {
         name: "Attendee One",
         email: "one@example.test",
         phone: "555-0101",
-        mealPreference: "vegan",
+        seatNumber: "A1",
+        registrationAnswer: "vegan",
       },
     ],
+    extensionData: { flag: "preserve" },
   });
 
   await booking.validate();
-  assert.equal(booking.attendees[0].mealPreference, "vegan");
-  assert.equal(booking.bookedBy.phone, "555-0100");
-  assert.equal(booking.ticketQuantity, 3);
+  assert.equal(booking.attendees[0].registrationAnswer, "vegan");
+  assert.deepEqual(booking.extensionData, { flag: "preserve" });
+
+  const legacyBooking = new AdminBookingModel({
+    sourceBookingId: "67a123456789012345678905",
+    userName: "Legacy User",
+    userEmail: "legacy@example.test",
+    eventName: "Old event",
+    numberOfTickets: 1,
+  });
+  assert.equal(legacyBooking.attendees, undefined);
 });
 
 const withServer = async (app, callback) => {
@@ -192,7 +195,215 @@ test("sync-only requests do not send confirmation emails for confirmed bookings"
   });
 });
 
-test("repeat sync stores all attendee fields and does not send another confirmation email", async (t) => {
+test("store accepts the verified User booking shape and GET all returns it unchanged", async (t) => {
+  const previousSyncSecret = process.env.BOOKING_SYNC_SECRET;
+  process.env.BOOKING_SYNC_SECRET = "test-sync-secret";
+  const authorization = getAdminAuthorization(t);
+  const sourceBookingId = "67a123456789012345678901";
+  let createdBooking;
+  let createCount = 0;
+  let emailSendCount = 0;
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({
+    sendMail: async () => {
+      emailSendCount += 1;
+      return {};
+    },
+  });
+
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+    if (previousSyncSecret === undefined) {
+      delete process.env.BOOKING_SYNC_SECRET;
+    } else {
+      process.env.BOOKING_SYNC_SECRET = previousSyncSecret;
+    }
+  });
+
+  t.mock.method(AdminBookingModel, "findOne", async () => createdBooking || null);
+  t.mock.method(AdminBookingModel, "findById", async () => null);
+  t.mock.method(AdminBookingModel, "create", async (data) => {
+    createCount += 1;
+    createdBooking = {
+      ...data,
+      _id: "67a123456789012345678903",
+      set(values) {
+        Object.assign(this, values);
+      },
+      async save() {},
+    };
+    return createdBooking;
+  });
+  t.mock.method(AdminBookingModel, "find", () => ({
+    sort() {
+      return this;
+    },
+    lean: async () => [createdBooking],
+  }));
+
+  const app = express();
+  app.use(express.json());
+  app.use("/bookings", bookingRouter);
+
+  await withServer(app, async (baseUrl) => {
+    const storeResponse = await fetch(`${baseUrl}/bookings/store`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-booking-sync-secret": "test-sync-secret",
+      },
+      body: JSON.stringify({
+        _id: sourceBookingId,
+        sourceBookingId,
+        userId: "67a123456789012345678904",
+        userName: "Account Holder",
+        userEmail: "holder@example.test",
+        eventId: "67a123456789012345678902",
+        eventName: "Sample event",
+        eventDate: "2026-12-01",
+        eventTime: "18:00",
+        eventLocation: "Main Hall",
+        eventCategory: "Music",
+        ticketPrice: 100,
+        numberOfTickets: 3,
+        attendees: [
+          { name: "One", email: "one@example.test", phone: "555-0101", seatNumber: "A1", customAnswer: "alpha" },
+          { name: "Two", email: "two@example.test", phone: "555-0102", seatNumber: "A2", customAnswer: "beta" },
+          { name: "Three", email: "three@example.test", phone: "555-0103", seatNumber: "A3", customAnswer: "gamma" },
+        ],
+        totalAmount: 300,
+        bookingDate: "2026-11-30T12:00:00.000Z",
+        status: "Confirmed",
+        emailSent: false,
+        __v: 0,
+        sendConfirmationEmail: false,
+      }),
+    });
+    const storePayload = await storeResponse.json();
+
+    assert.equal(storeResponse.status, 201);
+    assert.equal(storePayload.booking.sourceBookingId, sourceBookingId);
+    assert.equal(createdBooking._id, "67a123456789012345678903");
+    assert.equal(createdBooking.__v, undefined);
+    assert.equal(createdBooking.sendConfirmationEmail, undefined);
+    assert.equal(createdBooking.attendees.length, 3);
+    assert.equal(createdBooking.attendees[2].customAnswer, "gamma");
+
+    const duplicateResponse = await fetch(`${baseUrl}/bookings/store`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-booking-sync-secret": "test-sync-secret",
+      },
+      body: JSON.stringify({
+        sourceBookingId,
+        attendees: [
+          { name: "Updated One", email: "updated@example.test", phone: "555-0199" },
+        ],
+        sendConfirmationEmail: true,
+      }),
+    });
+    const duplicatePayload = await duplicateResponse.json();
+    assert.equal(duplicateResponse.status, 200);
+    assert.equal(duplicatePayload.alreadyExists, true);
+    assert.equal(createCount, 1);
+    assert.equal(createdBooking.attendees.length, 1);
+    assert.equal(createdBooking.attendees[0].name, "Updated One");
+
+    const getAllResponse = await fetch(`${baseUrl}/bookings/getbookings`, {
+      headers: { Authorization: authorization },
+    });
+    const getAllPayload = await getAllResponse.json();
+
+    assert.equal(getAllResponse.status, 200);
+    assert.equal(getAllPayload.count, 1);
+    assert.equal(getAllPayload.bookings[0].attendees.length, 1);
+    assert.equal(getAllPayload.bookings[0].userName, "Account Holder");
+    assert.equal(emailSendCount, 0);
+  });
+});
+
+test("partial repeat sync preserves omitted attendees and unmodeled data; explicit attendee updates replace the array", async (t) => {
+  const previousSyncSecret = process.env.BOOKING_SYNC_SECRET;
+  process.env.BOOKING_SYNC_SECRET = "test-sync-secret";
+  t.after(() => {
+    if (previousSyncSecret === undefined) {
+      delete process.env.BOOKING_SYNC_SECRET;
+    } else {
+      process.env.BOOKING_SYNC_SECRET = previousSyncSecret;
+    }
+  });
+
+  const existingBooking = {
+    _id: "67a123456789012345678903",
+    sourceBookingId: "67a123456789012345678901",
+    userName: "Account Holder",
+    userEmail: "holder@example.test",
+    eventName: "Sample event",
+    numberOfTickets: 2,
+    status: "Confirmed",
+    emailSent: true,
+    extensionData: { flag: "kept" },
+    attendees: [
+      { name: "Original One", email: "one@example.test", phone: "555-0101" },
+      { name: "Original Two", email: "two@example.test", phone: "555-0102" },
+    ],
+    set(data) {
+      Object.assign(this, data);
+    },
+    async save() {},
+  };
+  t.mock.method(AdminBookingModel, "findOne", async () => existingBooking);
+
+  const app = express();
+  app.use(express.json());
+  app.use("/bookings", bookingRouter);
+
+  await withServer(app, async (baseUrl) => {
+    const postSync = (data) =>
+      fetch(`${baseUrl}/bookings/store`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-booking-sync-secret": "test-sync-secret",
+        },
+        body: JSON.stringify({
+          sourceBookingId: existingBooking.sourceBookingId,
+          ...data,
+        }),
+      });
+
+    let response = await postSync({ status: "Cancelled" });
+    assert.equal(response.status, 200);
+    assert.equal(existingBooking.attendees.length, 2);
+    assert.equal(existingBooking.extensionData.flag, "kept");
+    assert.equal(existingBooking.status, "Cancelled");
+    assert.equal(existingBooking.emailSent, true);
+
+    response = await postSync({
+      status: "Confirmed",
+      attendees: [
+        { name: "Updated One", email: "updated@example.test", phone: "555-0199" },
+      ],
+    });
+    assert.equal(response.status, 200);
+    assert.equal(existingBooking.attendees.length, 1);
+    assert.equal(existingBooking.attendees[0].name, "Updated One");
+    assert.equal(existingBooking.extensionData.flag, "kept");
+    assert.equal(existingBooking.status, "Confirmed");
+
+    response = await postSync({ status: "Cancelled" });
+    assert.equal(response.status, 200);
+    assert.equal(existingBooking.attendees.length, 1);
+    assert.equal(existingBooking.attendees[0].name, "Updated One");
+
+    response = await postSync({ attendees: [] });
+    assert.equal(response.status, 200);
+    assert.deepEqual(existingBooking.attendees, []);
+  });
+});
+
+test("repeat sync updates attendees and does not send another confirmation email", async (t) => {
   const previousSyncSecret = process.env.BOOKING_SYNC_SECRET;
   process.env.BOOKING_SYNC_SECRET = "test-sync-secret";
   const originalCreateTransport = nodemailer.createTransport;
@@ -240,33 +451,29 @@ test("repeat sync stores all attendee fields and does not send another confirmat
         sourceBookingId: "67a123456789012345678901",
         userName: "Account Holder",
         userEmail: "holder@example.test",
-        userPhone: "555-0100",
         eventId: "67a123456789012345678902",
         eventName: "Sample event",
         numberOfTickets: 3,
-        paymentStatus: "Paid",
+        extensionData: { flag: "preserve" },
         attendees: [
-          { name: "Attendee One", email: "one@example.test", phone: "555-0101", meal: "vegan" },
-          { name: "Attendee Two", email: "two@example.test", phone: "555-0102", meal: "vegetarian" },
-          { name: "Attendee Three", email: "three@example.test", phone: "555-0103", meal: "none" },
+          { name: "Attendee One", email: "one@example.test", phone: "555-0101", registrationAnswer: "vegan" },
+          { name: "Attendee Two", email: "two@example.test", phone: "555-0102", registrationAnswer: "vegetarian" },
+          { name: "Attendee Three", email: "three@example.test", phone: "555-0103", registrationAnswer: "none" },
         ],
       }),
     });
     const payload = await response.json();
 
     assert.equal(response.status, 200);
-    assert.equal(payload.booking.bookedBy.name, "Account Holder");
-    assert.equal(payload.booking.bookedBy.phone, "555-0100");
     assert.equal(payload.booking.attendees.length, 3);
-    assert.equal(payload.booking.attendees[1].meal, "vegetarian");
-    assert.equal(payload.booking.ticketQuantity, 3);
-    assert.equal(payload.booking.paymentStatus, "Paid");
+    assert.equal(payload.booking.attendees[1].registrationAnswer, "vegetarian");
+    assert.deepEqual(payload.booking.extensionData, { flag: "preserve" });
     assert.equal(payload.emailSent, false);
     assert.equal(emailSendCount, 0);
   });
 });
 
-test("single booking details returns every attendee and indicates legacy attendee gaps", async (t) => {
+test("Admin single-booking GET returns the stored document without dropping fields", async (t) => {
   const authorization = getAdminAuthorization(t);
   const booking = {
     _id: "67a123456789012345678903",
@@ -274,20 +481,22 @@ test("single booking details returns every attendee and indicates legacy attende
     userId: "67a123456789012345678904",
     userName: "Account Holder",
     userEmail: "holder@example.test",
-    userPhone: "555-0100",
     eventId: "67a123456789012345678902",
     eventName: "Sample event",
     numberOfTickets: 3,
-    paymentStatus: "Paid",
+    extensionData: { flag: "preserve" },
     status: "Confirmed",
     bookingDate: "2026-12-01T10:00:00.000Z",
     emailSent: true,
     attendees: [
-      { name: "Attendee One", email: "one@example.test", phone: "555-0101" },
-      { name: "Attendee Two", email: "two@example.test", phone: "555-0102" },
-      { name: "Attendee Three", email: "three@example.test", phone: "555-0103" },
+      { name: "Attendee One", email: "one@example.test", phone: "555-0101", registrationAnswer: "one" },
+      { name: "Attendee Two", email: "two@example.test", phone: "555-0102", registrationAnswer: "two" },
+      { name: "Attendee Three", email: "three@example.test", phone: "555-0103", registrationAnswer: "three" },
     ],
   };
+  t.mock.method(AdminBookingModel, "findById", () => ({
+    lean: async () => null,
+  }));
   t.mock.method(AdminBookingModel, "findOne", () => ({
     lean: async () => booking,
   }));
@@ -297,25 +506,20 @@ test("single booking details returns every attendee and indicates legacy attende
 
   await withServer(app, async (baseUrl) => {
     const response = await fetch(
-      `${baseUrl}/bookings/by-booking-id/${booking.sourceBookingId}`,
+      `${baseUrl}/bookings/getbooking/${booking.sourceBookingId}`,
       { headers: { Authorization: authorization } }
     );
     const payload = await response.json();
 
     assert.equal(response.status, 200);
-    assert.equal(payload.booking.bookedBy.name, "Account Holder");
+    assert.equal(payload.booking.userName, "Account Holder");
     assert.equal(payload.booking.attendees.length, 3);
-    assert.equal(payload.booking.ticketQuantity, 3);
-    assert.equal(payload.booking.attendeeInformationStatus, "available");
-    assert.equal(payload.booking.attendeeInformationComplete, true);
-    assert.equal(payload.booking.paymentStatus, "Paid");
-    assert.equal(payload.booking.bookingStatus, "Confirmed");
-    assert.equal(payload.booking.confirmationEmailStatus, "sent");
-    assert.equal(payload.booking.attendeeInformationAvailable, true);
+    assert.equal(payload.booking.attendees[2].registrationAnswer, "three");
+    assert.deepEqual(payload.booking.extensionData, { flag: "preserve" });
   });
 });
 
-test("single booking details identifies legacy records without attendee information", async (t) => {
+test("Admin single-booking GET leaves absent legacy attendees absent", async (t) => {
   const authorization = getAdminAuthorization(t);
   const booking = {
     _id: "67a123456789012345678903",
@@ -325,7 +529,7 @@ test("single booking details identifies legacy records without attendee informat
     numberOfTickets: 2,
     status: "Confirmed",
   };
-  t.mock.method(AdminBookingModel, "findOne", () => ({
+  t.mock.method(AdminBookingModel, "findById", () => ({
     lean: async () => booking,
   }));
 
@@ -334,17 +538,14 @@ test("single booking details identifies legacy records without attendee informat
 
   await withServer(app, async (baseUrl) => {
     const response = await fetch(
-      `${baseUrl}/bookings/by-booking-id/${booking.sourceBookingId}`,
+      `${baseUrl}/bookings/getbooking/${booking._id}`,
       { headers: { Authorization: authorization } }
     );
     const payload = await response.json();
 
     assert.equal(response.status, 200);
-    assert.deepEqual(payload.booking.attendees, []);
-    assert.equal(payload.booking.attendeeInformationAvailable, false);
-    assert.equal(payload.booking.attendeeInformationStatus, "missing");
-    assert.equal(payload.booking.attendeeInformationComplete, false);
-    assert.equal(payload.booking.bookedBy.name, "Account Holder");
+    assert.equal(Object.hasOwn(payload.booking, "attendees"), false);
+    assert.equal(payload.booking.userName, "Account Holder");
   });
 });
 
@@ -451,5 +652,121 @@ test("booking search applies filters and returns bounded pagination metadata", a
     assert.equal(payload.total, 11);
     assert.equal(payload.totalPages, 3);
     assert.equal(payload.bookings[0].attendees.length, 2);
+  });
+});
+
+test("booking status endpoint retains its existing update behavior", async (t) => {
+  const authorization = getAdminAuthorization(t);
+  let updatedStatus;
+  const booking = {
+    _id: "67a123456789012345678903",
+    sourceBookingId: "67a123456789012345678901",
+    status: "Cancelled",
+  };
+  t.mock.method(
+    AdminBookingModel,
+    "findByIdAndUpdate",
+    async (id, update, options) => {
+      assert.equal(id, booking._id);
+      assert.equal(options.runValidators, true);
+      updatedStatus = update.status;
+      return booking;
+    }
+  );
+
+  const app = express();
+  app.use(express.json());
+  app.use("/bookings", bookingRouter);
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(
+      `${baseUrl}/bookings/status/${booking._id}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authorization,
+        },
+        body: JSON.stringify({ status: "Cancelled" }),
+      }
+    );
+    const payload = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(updatedStatus, "Cancelled");
+    assert.equal(payload.booking.status, "Cancelled");
+  });
+});
+
+test("explicit resend endpoint still sends and records the confirmation email", async (t) => {
+  const authorization = getAdminAuthorization(t);
+  const previousEmailUser = process.env.EMAIL_USER;
+  const previousEmailPass = process.env.EMAIL_PASS;
+  const originalCreateTransport = nodemailer.createTransport;
+  let emailSendCount = 0;
+  process.env.EMAIL_USER = "mailer@example.test";
+  process.env.EMAIL_PASS = "test-mailer-password";
+  nodemailer.createTransport = () => ({
+    sendMail: async () => {
+      emailSendCount += 1;
+      return { messageId: "test-message-id" };
+    },
+  });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+    if (previousEmailUser === undefined) {
+      delete process.env.EMAIL_USER;
+    } else {
+      process.env.EMAIL_USER = previousEmailUser;
+    }
+    if (previousEmailPass === undefined) {
+      delete process.env.EMAIL_PASS;
+    } else {
+      process.env.EMAIL_PASS = previousEmailPass;
+    }
+  });
+
+  const booking = {
+    _id: "67a123456789012345678903",
+    sourceBookingId: "67a123456789012345678901",
+    userName: "Account Holder",
+    userEmail: "holder@example.test",
+    eventName: "Sample event",
+    eventTime: "18:00",
+    eventLocation: "Main Hall",
+    eventDate: "2026-12-01",
+    numberOfTickets: 1,
+    totalAmount: 100,
+    status: "Confirmed",
+    emailSent: false,
+    attendees: [
+      { name: "Attendee One", email: "one@example.test", phone: "555-0101" },
+    ],
+    async save() {},
+  };
+  t.mock.method(AdminBookingModel, "findOne", async () => booking);
+
+  const app = express();
+  app.use(express.json());
+  app.use("/bookings", bookingRouter);
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(
+      `${baseUrl}/bookings/resend-confirmation/${booking.sourceBookingId}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authorization,
+        },
+        body: JSON.stringify({ sourceBookingId: booking.sourceBookingId }),
+      }
+    );
+    const payload = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(payload.emailSent, true);
+    assert.equal(booking.emailSent, true);
+    assert.equal(emailSendCount, 1);
   });
 });

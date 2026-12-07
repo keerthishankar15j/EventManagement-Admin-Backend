@@ -14,135 +14,76 @@ const {
 
 const router = express.Router();
 
-const toAdminBookingData = (bookingData, emailSent, existingBooking) => {
+const hasOwn = (value, key) =>
+  Object.prototype.hasOwnProperty.call(value, key);
+
+const isPlainObject = (value) =>
+  value !== null &&
+  typeof value === "object" &&
+  (Object.getPrototypeOf(value) === Object.prototype ||
+    Object.getPrototypeOf(value) === null);
+
+const mergeBookingData = (
+  existingData,
+  incomingData,
+  omitReservedFields = false
+) => {
+  const merged = { ...existingData };
+  const ignoredFields = omitReservedFields
+    ? new Set(["_id", "__v", "sendConfirmationEmail"])
+    : new Set();
+
+  for (const [key, value] of Object.entries(incomingData)) {
+    if (ignoredFields.has(key) || value === undefined) {
+      continue;
+    }
+
+    if (value === null && merged[key] !== undefined) {
+      continue;
+    }
+
+    if (isPlainObject(value) && isPlainObject(merged[key])) {
+      merged[key] = mergeBookingData(merged[key], value);
+    } else {
+      merged[key] = value;
+    }
+  }
+
+  return merged;
+};
+
+const toAdminBookingData = (bookingData, existingBooking) => {
   const existingData = existingBooking
     ? typeof existingBooking.toObject === "function"
       ? existingBooking.toObject()
-      : existingBooking
+      : Object.fromEntries(
+          Object.entries(existingBooking).filter(
+            ([, value]) => typeof value !== "function"
+          )
+        )
     : {};
-  const incomingAttendees = Array.isArray(bookingData.attendees)
-    ? bookingData.attendees
-    : undefined;
-  const attendees =
-    incomingAttendees && incomingAttendees.length > 0
-      ? incomingAttendees
-      : Array.isArray(existingData.attendees) &&
-          existingData.attendees.length > 0
-        ? existingData.attendees
-        : incomingAttendees || [];
-  const bookedBy =
-    bookingData.bookedBy ||
-    bookingData.bookingPerson ||
-    existingData.bookedBy ||
-    {};
-  const userName =
-    bookingData.userName ||
-    bookedBy.name ||
-    existingData.userName ||
-    "User";
-  const userEmail =
-    bookingData.userEmail ||
-    bookedBy.email ||
-    existingData.userEmail;
-  const resolvedEmailSent =
-    emailSent === undefined
-      ? bookingData.emailSent === true ||
-        existingData.emailSent === true
-      : emailSent;
-  const confirmationEmailStatus = resolvedEmailSent
-    ? "sent"
-    : ["unknown", "pending", "failed"].includes(
-        bookingData.confirmationEmailStatus
-      )
-      ? bookingData.confirmationEmailStatus
-      : existingData.confirmationEmailStatus || "pending";
+  const sourceBookingId =
+    bookingData.sourceBookingId ||
+    bookingData._id ||
+    existingData.sourceBookingId;
+  const booking = mergeBookingData(existingData, bookingData, true);
+  booking.sourceBookingId = sourceBookingId;
 
-  return {
-    sourceBookingId:
-      bookingData.sourceBookingId ||
-      bookingData.bookingId ||
-      existingData.sourceBookingId,
-    bookingId: String(
-      bookingData.bookingId ||
-        bookingData.sourceBookingId ||
-        existingData.bookingId ||
-        existingData.sourceBookingId ||
-        ""
-    ),
-    userId:
-      bookingData.userId ||
-      bookedBy.userId ||
-      bookedBy.id ||
-      existingData.userId ||
-      null,
-    userName,
-    userEmail,
-    userPhone:
-      bookingData.userPhone ||
-      bookedBy.phone ||
-      existingData.userPhone ||
-      "",
-    bookedBy: {
-      userId: String(
-        bookingData.userId ||
-          bookedBy.userId ||
-          bookedBy.id ||
-          existingData.bookedBy?.userId ||
-          existingData.userId ||
-          ""
-      ),
-      name: userName,
-      email: userEmail || "",
-      phone:
-        bookingData.userPhone ||
-        bookedBy.phone ||
-        existingData.userPhone ||
-        "",
-    },
-    eventId: bookingData.eventId || existingData.eventId || null,
-    eventName: bookingData.eventName || existingData.eventName,
-    eventDate:
-      bookingData.eventDate || existingData.eventDate || null,
-    eventTime:
-      bookingData.eventTime || existingData.eventTime || "",
-    eventLocation:
-      bookingData.eventLocation || existingData.eventLocation || "",
-    eventCategory:
-      bookingData.eventCategory ||
-      existingData.eventCategory ||
-      "Event",
-    eventImage:
-      bookingData.eventImage || existingData.eventImage || "",
-    ticketPrice: bookingData.ticketPrice ?? existingData.ticketPrice ?? 0,
-    numberOfTickets:
-      bookingData.numberOfTickets ||
-      bookingData.ticketQuantity ||
-      existingData.numberOfTickets ||
-      existingData.ticketQuantity,
-    ticketQuantity:
-      bookingData.ticketQuantity ||
-      bookingData.numberOfTickets ||
-      existingData.ticketQuantity ||
-      existingData.numberOfTickets,
-    attendees,
-    totalAmount: bookingData.totalAmount ?? existingData.totalAmount ?? 0,
-    paymentStatus:
-      bookingData.paymentStatus ||
-      existingData.paymentStatus ||
-      "Unknown",
-    bookingDate:
-      bookingData.bookingDate ||
-      bookingData.createdAt ||
-      existingData.bookingDate ||
-      new Date(),
-    status:
-      bookingData.status ||
-      bookingData.bookingStatus ||
-      existingData.status ||
-      "Confirmed",
-    emailSent: resolvedEmailSent,
-    confirmationEmailStatus,
-  };
+  if (!hasOwn(bookingData, "attendees")) {
+    if (hasOwn(existingData, "attendees")) {
+      booking.attendees = existingData.attendees;
+    } else {
+      delete booking.attendees;
+    }
+  } else {
+    booking.attendees = bookingData.attendees;
+  }
+
+  if (existingData.emailSent === true) {
+    booking.emailSent = true;
+  }
+
+  return booking;
 };
 
 const escapeRegex = (value) =>
@@ -173,62 +114,6 @@ const parsePagination = (query) => {
     page,
     limit,
     skip,
-  };
-};
-
-const toBookingResponse = (booking) => {
-  const data =
-    booking && typeof booking.toObject === "function"
-      ? booking.toObject()
-      : booking;
-  const attendees = Array.isArray(data.attendees) ? data.attendees : [];
-  const userName =
-    data.userName ||
-    data.bookedBy?.name ||
-    "";
-  const userEmail =
-    data.userEmail ||
-    data.bookedBy?.email ||
-    "";
-  const userPhone =
-    data.userPhone ||
-    data.bookedBy?.phone ||
-    "";
-  const emailSent = data.emailSent === true;
-  const bookedBy = data.bookedBy || {};
-  const ticketQuantity =
-    data.ticketQuantity || data.numberOfTickets || attendees.length || 0;
-  const attendeeInformationStatus =
-    attendees.length === 0
-      ? "missing"
-      : attendees.length < ticketQuantity
-        ? "partial"
-        : "available";
-
-  return {
-    ...data,
-    bookingId: String(
-      data.bookingId || data.sourceBookingId || data._id || ""
-    ),
-    bookedBy: {
-      userId: bookedBy.userId || (data.userId ? String(data.userId) : ""),
-      name: bookedBy.name || userName,
-      email: bookedBy.email || userEmail,
-      phone: bookedBy.phone || userPhone,
-    },
-    attendees,
-    attendeeInformationAvailable: attendees.length > 0,
-    attendeeCount: attendees.length,
-    attendeeInformationStatus,
-    attendeeInformationComplete:
-      ticketQuantity > 0 && attendees.length >= ticketQuantity,
-    ticketQuantity,
-    paymentStatus: data.paymentStatus || "Unknown",
-    bookingStatus: data.status || "Unknown",
-    bookingDate: data.bookingDate || data.createdAt || null,
-    confirmationEmailStatus: emailSent
-      ? "sent"
-      : data.confirmationEmailStatus || "unknown",
   };
 };
 
@@ -336,10 +221,7 @@ router.get("/search", requireAdmin, async (req, res) => {
           message: "Invalid bookingId.",
         });
       }
-      filter.$or = [
-        { bookingId },
-        { sourceBookingId: new mongoose.Types.ObjectId(bookingId) },
-      ];
+      filter.sourceBookingId = new mongoose.Types.ObjectId(bookingId);
     }
 
     const customerName = req.query.customerName || req.query.name;
@@ -374,7 +256,6 @@ router.get("/search", requireAdmin, async (req, res) => {
         });
       }
       const searchConditions = [
-        { bookingId: { $regex: escapeRegex(value), $options: "i" } },
         { userName: { $regex: escapeRegex(value), $options: "i" } },
         { userEmail: { $regex: escapeRegex(value), $options: "i" } },
       ];
@@ -404,7 +285,7 @@ router.get("/search", requireAdmin, async (req, res) => {
       limit: pagination.limit,
       total,
       totalPages: Math.ceil(total / pagination.limit),
-      bookings: bookings.map(toBookingResponse),
+      bookings,
     });
   } catch (error) {
     console.error("BOOKING SEARCH ERROR:", error.name, error.code);
@@ -488,7 +369,7 @@ router.get("/by-event", requireAdmin, async (req, res) => {
     for (const booking of bookings) {
       const eventKey = String(booking.eventId);
       const eventBookings = bookingsByEvent.get(eventKey) || [];
-      eventBookings.push(toBookingResponse(booking));
+      eventBookings.push(booking);
       bookingsByEvent.set(eventKey, eventBookings);
     }
 
@@ -524,53 +405,6 @@ router.get("/by-event", requireAdmin, async (req, res) => {
 });
 
 // =====================================================
-// GET BOOKING BY SOURCE BOOKING ID
-// =====================================================
-
-router.get(
-  "/by-booking-id/:bookingId",
-  requireAdmin,
-  async (req, res) => {
-    const { bookingId } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid bookingId.",
-      });
-    }
-
-    try {
-      const objectId = new mongoose.Types.ObjectId(bookingId);
-      const booking = await AdminBookingModel.findOne({
-        $or: [
-          { bookingId },
-          { sourceBookingId: objectId },
-          { _id: objectId },
-        ],
-      }).lean();
-
-      if (!booking) {
-        return res.status(404).json({
-          success: false,
-          message: "Booking not found.",
-        });
-      }
-
-      return res.status(200).json({
-        success: true,
-        booking: toBookingResponse(booking),
-      });
-    } catch (error) {
-      console.error("GET BOOKING BY BOOKING ID ERROR:", error.name, error.code);
-      return res.status(500).json({
-        success: false,
-        message: "Failed to fetch booking.",
-      });
-    }
-  }
-);
-
-// =====================================================
 // GET SINGLE BOOKING
 // =====================================================
 
@@ -586,10 +420,15 @@ router.get(
     }
 
     try {
-      const booking =
-        await AdminBookingModel.findById(
-          req.params.id
-        );
+      let booking = await AdminBookingModel.findById(
+        req.params.id
+      ).lean();
+
+      if (!booking) {
+        booking = await AdminBookingModel.findOne({
+          sourceBookingId: req.params.id,
+        }).lean();
+      }
 
       if (!booking) {
         return res.status(404).json({
@@ -601,7 +440,7 @@ router.get(
 
       return res.status(200).json({
         success: true,
-        booking: toBookingResponse(booking),
+        booking,
       });
 
     } catch (error) {
@@ -727,45 +566,8 @@ router.post(
         });
       }
 
-      console.log(
-        "===================================="
-      );
-
-      console.log(
-        "STORE BOOKING REQUEST"
-      );
-
-      console.log(
-        bookingData
-      );
-
-      console.log(
-        "===================================="
-      );
-
-      // =================================================
-      // REQUIRED VALIDATION
-      // =================================================
-
-      if (
-        (!bookingData.sourceBookingId && !bookingData.bookingId) ||
-        !(
-          bookingData.userEmail ||
-          bookingData.bookedBy?.email ||
-          bookingData.bookingPerson?.email
-        ) ||
-        !bookingData.eventName ||
-        !(bookingData.numberOfTickets || bookingData.ticketQuantity)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Required booking details are missing",
-        });
-      }
-
       const sourceBookingId =
-        bookingData.sourceBookingId || bookingData.bookingId;
+        bookingData.sourceBookingId || bookingData._id;
       if (!mongoose.Types.ObjectId.isValid(sourceBookingId)) {
         return res.status(400).json({
           success: false,
@@ -782,6 +584,16 @@ router.post(
         return res.status(400).json({
           success: false,
           message: "Invalid eventId.",
+        });
+      }
+
+      if (
+        bookingData.status !== undefined &&
+        !["Confirmed", "Cancelled"].includes(bookingData.status)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Status must be Confirmed or Cancelled.",
         });
       }
 
@@ -813,14 +625,10 @@ router.post(
 
       let existingBooking =
         await AdminBookingModel.findOne({
-          sourceBookingId:
-            sourceBookingId,
+          sourceBookingId,
         });
 
-      if (
-        !existingBooking &&
-        mongoose.Types.ObjectId.isValid(sourceBookingId)
-      ) {
+      if (!existingBooking) {
         existingBooking = await AdminBookingModel.findById(
           sourceBookingId
         );
@@ -830,7 +638,6 @@ router.post(
         existingBooking.set(
           toAdminBookingData(
             bookingData,
-            existingBooking.emailSent,
             existingBooking
           )
         );
@@ -851,16 +658,21 @@ router.post(
         });
       }
 
+      if (
+        !bookingData.userEmail ||
+        !bookingData.eventName ||
+        !Number.isInteger(bookingData.numberOfTickets) ||
+        bookingData.numberOfTickets < 1 ||
+        bookingData.numberOfTickets > 4
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Required booking details are missing or invalid.",
+        });
+      }
+
       const finalBookingData =
         toAdminBookingData(bookingData);
-
-      console.log(
-        "FINAL BOOKING DATA:"
-      );
-
-      console.log(
-        finalBookingData
-      );
 
       // =================================================
       // SAVE TO ADMIN MONGODB
@@ -895,11 +707,8 @@ router.post(
 
         if (emailResult.success) {
           booking.emailSent = true;
-          booking.confirmationEmailStatus = "sent";
           await booking.save();
         } else {
-          booking.confirmationEmailStatus = "failed";
-          await booking.save();
           console.error(
             "BOOKING CONFIRMATION EMAIL NOT SENT:",
             emailResult.error
@@ -942,12 +751,42 @@ router.post(
       if (
         error.code === 11000
       ) {
-        return res.status(200).json({
-          success: true,
-          alreadyExists: true,
-          message:
-            "Booking already stored",
-        });
+        try {
+          let duplicateBooking = await AdminBookingModel.findOne({
+            sourceBookingId:
+              bookingData.sourceBookingId || bookingData._id,
+          });
+          if (!duplicateBooking) {
+            duplicateBooking = await AdminBookingModel.findById(
+              bookingData.sourceBookingId || bookingData._id
+            );
+          }
+          if (!duplicateBooking) {
+            throw new Error("Duplicate booking record was not found.");
+          }
+
+          duplicateBooking.set(
+            toAdminBookingData(bookingData, duplicateBooking)
+          );
+          await duplicateBooking.save();
+          return res.status(200).json({
+            success: true,
+            alreadyExists: true,
+            message: "Booking synchronized successfully",
+            emailSent: duplicateBooking.emailSent === true,
+            booking: duplicateBooking,
+          });
+        } catch (syncError) {
+          console.error(
+            "DUPLICATE BOOKING UPDATE ERROR:",
+            syncError.name,
+            syncError.code
+          );
+          return res.status(500).json({
+            success: false,
+            message: "Unable to update the existing booking.",
+          });
+        }
       }
 
       // =================================================
@@ -1040,8 +879,7 @@ router.post(
             {
               ...requestBooking,
               sourceBookingId,
-            },
-            false
+            }
           )
         );
       }
@@ -1067,16 +905,6 @@ router.post(
         await sendBookingConfirmationEmail(booking);
 
       if (!emailResult.success) {
-        booking.confirmationEmailStatus = "failed";
-        try {
-          await booking.save();
-        } catch (error) {
-          console.error(
-            "BOOKING EMAIL FAILURE STATUS SAVE FAILED:",
-            error.message
-          );
-        }
-
         return res.status(502).json({
           success: false,
           emailSent: false,
@@ -1086,7 +914,6 @@ router.post(
       }
 
       booking.emailSent = true;
-      booking.confirmationEmailStatus = "sent";
 
       try {
         await booking.save();
