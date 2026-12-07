@@ -1,4 +1,8 @@
 const eventModel = require("../Model/EventModel");
+const {
+  addCalculatedStatus,
+  filterEventsByCalculatedStatus,
+} = require("../Utils/eventStatus");
 
 // =====================================================
 // CREATE EVENT
@@ -79,7 +83,7 @@ const createEvent = async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Event created successfully",
-      data: savedEvent,
+      data: addCalculatedStatus(savedEvent.toObject()),
     });
   } catch (error) {
     console.error("CREATE EVENT ERROR:", error);
@@ -104,10 +108,22 @@ const getEvents = async (req, res) => {
         createdAt: -1,
       });
 
+    const filteredEvents = filterEventsByCalculatedStatus(
+      events,
+      req.query.calculatedStatus
+    );
+    if (filteredEvents === null) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "calculatedStatus must be All, Upcoming, Ongoing, or Completed.",
+      });
+    }
+
     return res.status(200).json({
       success: true,
       message: "Events fetched successfully",
-      data: events,
+      data: filteredEvents,
     });
   } catch (error) {
     console.error("GET EVENTS ERROR:", error);
@@ -140,7 +156,7 @@ const getSingleEvent = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Event fetched successfully",
-      data: event,
+      data: addCalculatedStatus(event.toObject()),
     });
   } catch (error) {
     console.error("GET SINGLE EVENT ERROR:", error);
@@ -231,7 +247,7 @@ const updateEvent = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Event updated successfully",
-      data: updatedEvent,
+      data: addCalculatedStatus(updatedEvent.toObject()),
     });
   } catch (error) {
     console.error("UPDATE EVENT ERROR:", error);

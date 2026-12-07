@@ -7,6 +7,10 @@ const eventModel = require("../Model/EventModel");
 const AdminBookingModel = require("../Model/AdminBookingModel");
 const requireAdmin = require("../middleware/adminAuth");
 const {
+  addCalculatedStatus,
+  filterEventsByCalculatedStatus,
+} = require("../Utils/eventStatus");
+const {
   getConfirmedBookedTicketCounts,
   getTicketStatistics,
   isValidCapacity,
@@ -114,6 +118,9 @@ router.post("/create", requireAdmin, upload.single("image"), async (req, res) =>
       message: "Event created successfully",
       data: {
         ...newEvent.toObject(),
+        calculatedStatus: addCalculatedStatus(
+          newEvent.toObject()
+        ).calculatedStatus,
         image: undefined,
         imageUrl: `https://${req.get("host")}/events/image/${newEvent._id}`,
       },
@@ -139,10 +146,22 @@ router.get("/getevents", async (req, res) => {
       .select("-image -__v")
       .sort({ createdAt: -1 });
 
+    const filteredEvents = filterEventsByCalculatedStatus(
+      events,
+      req.query.calculatedStatus
+    );
+    if (filteredEvents === null) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "calculatedStatus must be All, Upcoming, Ongoing, or Completed.",
+      });
+    }
+
     const baseUrl = `https://${req.get("host")}`;
 
-    const updatedEvents = events.map((event) => ({
-      ...event.toObject(),
+    const updatedEvents = filteredEvents.map((event) => ({
+      ...event,
       imageUrl: `${baseUrl}/events/image/${event._id}`,
     }));
 
@@ -376,7 +395,7 @@ router.get("/get/:id", async (req, res) => {
       });
     }
 
-    const eventData = event.toObject();
+    const eventData = addCalculatedStatus(event.toObject());
 
     eventData.imageUrl = `https://${req.get("host")}/events/image/${event._id}`;
 
@@ -502,6 +521,9 @@ router.put("/update/:id", requireAdmin, upload.single("image"), async (req, res)
       message: "Event updated successfully",
       data: {
         ...event.toObject(),
+        calculatedStatus: addCalculatedStatus(
+          event.toObject()
+        ).calculatedStatus,
         image: undefined,
         imageUrl: `https://${req.get("host")}/events/image/${event._id}`,
       },
