@@ -81,9 +81,32 @@ const toAdminBookingData = (bookingData, existingBooking) => {
 
   if (existingData.emailSent === true) {
     booking.emailSent = true;
+    booking.emailDeliveryStatus = "sent";
   }
 
   return booking;
+};
+
+const claimConfirmationEmail = (bookingId) =>
+  AdminBookingModel.findOneAndUpdate(
+    {
+      _id: bookingId,
+      emailSent: { $ne: true },
+      $or: [
+        { emailDeliveryStatus: { $in: ["pending", "failed"] } },
+        { emailDeliveryStatus: { $exists: false } },
+      ],
+    },
+    {
+      $set: { emailDeliveryStatus: "sending" },
+    },
+    { new: true, runValidators: true }
+  );
+
+const finishConfirmationEmail = async (booking, emailSent) => {
+  booking.emailSent = emailSent;
+  booking.emailDeliveryStatus = emailSent ? "sent" : "failed";
+  await booking.save();
 };
 
 const escapeRegex = (value) =>
@@ -339,9 +362,7 @@ router.get("/by-event", requireAdmin, async (req, res) => {
           image: { $first: "$eventImage" },
           totalBookingRecords: { $sum: 1 },
           totalTickets: {
-            $sum: {
-              $ifNull: ["$numberOfTickets", "$ticketQuantity"],
-            },
+            $sum: "$numberOfTickets",
           },
         },
       },
@@ -700,19 +721,22 @@ router.post(
         !booking.emailSent &&
         booking.status === "Confirmed"
       ) {
-        emailResult =
-          await sendBookingConfirmationEmail(
-            booking
+        const claimedBooking = await claimConfirmationEmail(booking._id);
+        if (claimedBooking) {
+          emailResult =
+            await sendBookingConfirmationEmail(claimedBooking);
+          await finishConfirmationEmail(
+            claimedBooking,
+            emailResult.success
           );
-
-        if (emailResult.success) {
-          booking.emailSent = true;
-          await booking.save();
+          if (!emailResult.success) {
+            console.error(
+              "BOOKING CONFIRMATION EMAIL NOT SENT:",
+              emailResult.error
+            );
+          }
         } else {
-          console.error(
-            "BOOKING CONFIRMATION EMAIL NOT SENT:",
-            emailResult.error
-          );
+          emailResult = { success: false };
         }
       }
 
@@ -901,22 +925,50 @@ router.post(
         });
       }
 
-      const emailResult =
-        await sendBookingConfirmationEmail(booking);
+      const claimedBooking = await claimConfirmationEmail(booking._id);
+      if (!claimedBooking) {
+        const latestBooking = await AdminBookingModel.findById(
+          booking._id
+        ).lean();
+        if (latestBooking?.emailSent === true) {
+          return res.status(200).json({
+            success: true,
+            alreadySent: true,
+            emailSent: true,
+            message: "Confirmation email was already sent.",
+          });
+        }
+        if (latestBooking?.emailDeliveryStatus === "sending") {
+          return res.status(202).json({
+            success: true,
+            sending: true,
+            emailSent: false,
+            message: "Confirmation email is already being sent.",
+          });
+        }
 
-      if (!emailResult.success) {
+        return res.status(409).json({
+          success: false,
+          emailSent: false,
+          message: "Confirmation email could not be claimed for sending.",
+        });
+      }
+
+      const resendResult =
+        await sendBookingConfirmationEmail(claimedBooking);
+
+      if (!resendResult.success) {
+        await finishConfirmationEmail(claimedBooking, false);
         return res.status(502).json({
           success: false,
           emailSent: false,
           message: "Booking confirmation email could not be sent.",
-          emailError: emailResult.error,
+          emailError: resendResult.error,
         });
       }
 
-      booking.emailSent = true;
-
       try {
-        await booking.save();
+        await finishConfirmationEmail(claimedBooking, true);
       } catch (error) {
         console.error(
           "BOOKING EMAIL SENT BUT STATUS SAVE FAILED:",

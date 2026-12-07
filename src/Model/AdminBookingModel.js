@@ -181,6 +181,12 @@ const AdminBookingSchema = new mongoose.Schema(
       default: false,
     },
 
+    emailDeliveryStatus: {
+      type: String,
+      enum: ["pending", "sending", "sent", "failed"],
+      default: "pending",
+    },
+
   },
 
   {

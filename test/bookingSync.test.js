@@ -197,7 +197,11 @@ test("sync-only requests do not send confirmation emails for confirmed bookings"
 
 test("store accepts the verified User booking shape and GET all returns it unchanged", async (t) => {
   const previousSyncSecret = process.env.BOOKING_SYNC_SECRET;
+  const previousEmailUser = process.env.EMAIL_USER;
+  const previousEmailPass = process.env.EMAIL_PASS;
   process.env.BOOKING_SYNC_SECRET = "test-sync-secret";
+  process.env.EMAIL_USER = "mailer@example.test";
+  process.env.EMAIL_PASS = "test-mailer-password-auto";
   const authorization = getAdminAuthorization(t);
   const sourceBookingId = "67a123456789012345678901";
   let createdBooking;
@@ -218,6 +222,16 @@ test("store accepts the verified User booking shape and GET all returns it uncha
     } else {
       process.env.BOOKING_SYNC_SECRET = previousSyncSecret;
     }
+    if (previousEmailUser === undefined) {
+      delete process.env.EMAIL_USER;
+    } else {
+      process.env.EMAIL_USER = previousEmailUser;
+    }
+    if (previousEmailPass === undefined) {
+      delete process.env.EMAIL_PASS;
+    } else {
+      process.env.EMAIL_PASS = previousEmailPass;
+    }
   });
 
   t.mock.method(AdminBookingModel, "findOne", async () => createdBooking || null);
@@ -232,6 +246,13 @@ test("store accepts the verified User booking shape and GET all returns it uncha
       },
       async save() {},
     };
+    return createdBooking;
+  });
+  t.mock.method(AdminBookingModel, "findOneAndUpdate", async (filter) => {
+    if (!createdBooking || createdBooking.emailSent === true) {
+      return null;
+    }
+    createdBooking.emailDeliveryStatus = "sending";
     return createdBooking;
   });
   t.mock.method(AdminBookingModel, "find", () => ({
@@ -276,7 +297,7 @@ test("store accepts the verified User booking shape and GET all returns it uncha
         status: "Confirmed",
         emailSent: false,
         __v: 0,
-        sendConfirmationEmail: false,
+        sendConfirmationEmail: true,
       }),
     });
     const storePayload = await storeResponse.json();
@@ -288,6 +309,9 @@ test("store accepts the verified User booking shape and GET all returns it uncha
     assert.equal(createdBooking.sendConfirmationEmail, undefined);
     assert.equal(createdBooking.attendees.length, 3);
     assert.equal(createdBooking.attendees[2].customAnswer, "gamma");
+    assert.equal(createdBooking.emailSent, true);
+    assert.equal(createdBooking.emailDeliveryStatus, "sent");
+    assert.equal(emailSendCount, 1);
 
     const duplicateResponse = await fetch(`${baseUrl}/bookings/store`, {
       method: "POST",
@@ -309,6 +333,7 @@ test("store accepts the verified User booking shape and GET all returns it uncha
     assert.equal(createCount, 1);
     assert.equal(createdBooking.attendees.length, 1);
     assert.equal(createdBooking.attendees[0].name, "Updated One");
+    assert.equal(emailSendCount, 1);
 
     const getAllResponse = await fetch(`${baseUrl}/bookings/getbookings`, {
       headers: { Authorization: authorization },
@@ -319,7 +344,7 @@ test("store accepts the verified User booking shape and GET all returns it uncha
     assert.equal(getAllPayload.count, 1);
     assert.equal(getAllPayload.bookings[0].attendees.length, 1);
     assert.equal(getAllPayload.bookings[0].userName, "Account Holder");
-    assert.equal(emailSendCount, 0);
+    assert.equal(emailSendCount, 1);
   });
 });
 
@@ -705,7 +730,7 @@ test("explicit resend endpoint still sends and records the confirmation email", 
   const originalCreateTransport = nodemailer.createTransport;
   let emailSendCount = 0;
   process.env.EMAIL_USER = "mailer@example.test";
-  process.env.EMAIL_PASS = "test-mailer-password";
+  process.env.EMAIL_PASS = "test-mailer-password-resend";
   nodemailer.createTransport = () => ({
     sendMail: async () => {
       emailSendCount += 1;
@@ -739,12 +764,17 @@ test("explicit resend endpoint still sends and records the confirmation email", 
     totalAmount: 100,
     status: "Confirmed",
     emailSent: false,
+    emailDeliveryStatus: "failed",
     attendees: [
       { name: "Attendee One", email: "one@example.test", phone: "555-0101" },
     ],
     async save() {},
   };
   t.mock.method(AdminBookingModel, "findOne", async () => booking);
+  t.mock.method(AdminBookingModel, "findOneAndUpdate", async () => {
+    booking.emailDeliveryStatus = "sending";
+    return booking;
+  });
 
   const app = express();
   app.use(express.json());
