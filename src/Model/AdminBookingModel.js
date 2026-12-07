@@ -8,20 +8,17 @@ const AttendeeSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: true,
       trim: true,
     },
 
     email: {
       type: String,
-      required: true,
       trim: true,
       lowercase: true,
     },
 
     phone: {
       type: String,
-      required: true,
       trim: true,
     },
 
@@ -33,6 +30,36 @@ const AttendeeSchema = new mongoose.Schema(
   },
   {
     _id: true,
+    strict: false,
+  }
+);
+
+const BookedBySchema = new mongoose.Schema(
+  {
+    userId: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    name: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    email: {
+      type: String,
+      default: "",
+      trim: true,
+      lowercase: true,
+    },
+    phone: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+  },
+  {
+    _id: false,
   }
 );
 
@@ -50,6 +77,12 @@ const AdminBookingSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
       unique: true,
+      index: true,
+    },
+
+    bookingId: {
+      type: String,
+      trim: true,
       index: true,
     },
 
@@ -73,6 +106,17 @@ const AdminBookingSchema = new mongoose.Schema(
       required: true,
       trim: true,
       lowercase: true,
+    },
+
+    userPhone: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    bookedBy: {
+      type: BookedBySchema,
+      default: undefined,
     },
 
     // =================================================
@@ -113,6 +157,12 @@ const AdminBookingSchema = new mongoose.Schema(
       trim: true,
     },
 
+    eventImage: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
     // =================================================
     // TICKET DETAILS
     // =================================================
@@ -126,6 +176,12 @@ const AdminBookingSchema = new mongoose.Schema(
     numberOfTickets: {
       type: Number,
       required: true,
+      min: 1,
+      max: 4,
+    },
+
+    ticketQuantity: {
+      type: Number,
       min: 1,
       max: 4,
     },
@@ -148,6 +204,12 @@ const AdminBookingSchema = new mongoose.Schema(
       required: true,
       default: 0,
       min: 0,
+    },
+
+    paymentStatus: {
+      type: String,
+      default: "Unknown",
+      trim: true,
     },
 
     // =================================================
@@ -182,12 +244,23 @@ const AdminBookingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    confirmationEmailStatus: {
+      type: String,
+      enum: ["unknown", "pending", "sent", "failed"],
+      default: "pending",
+    },
   },
 
   {
     timestamps: true,
   }
 );
+
+AdminBookingSchema.index({ eventId: 1, bookingDate: -1 });
+AdminBookingSchema.index({ userName: 1 });
+AdminBookingSchema.index({ userEmail: 1 });
+AdminBookingSchema.index({ paymentStatus: 1, status: 1 });
 
 // =====================================================
 // EXPORT
