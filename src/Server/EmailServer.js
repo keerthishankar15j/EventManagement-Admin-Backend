@@ -18,6 +18,7 @@ const escapeHtml = (value) =>
 // =====================================================
 
 let transporter;
+let transporterCredentialsKey = "";
 
 const getEmailCredentials = () => ({
   user:
@@ -31,7 +32,13 @@ const getEmailCredentials = () => ({
 });
 
 const getEmailTransporter = (credentials) => {
-  if (!transporter) {
+  const credentialsKey = `${credentials.user}\n${credentials.pass}`;
+
+  if (!transporter || transporterCredentialsKey !== credentialsKey) {
+    if (transporter?.close) {
+      transporter.close();
+    }
+
     transporter = nodemailer.createTransport({
       service: "gmail",
       auth: credentials,
@@ -39,6 +46,7 @@ const getEmailTransporter = (credentials) => {
       greetingTimeout: 10000,
       socketTimeout: 20000,
     });
+    transporterCredentialsKey = credentialsKey;
   }
 
   return transporter;
@@ -96,6 +104,14 @@ const sendEmail = async ({
       "EMAIL SEND ERROR:",
       error.code || error.message
     );
+
+    if (error.code === "EAUTH" || error.responseCode === 535) {
+      if (transporter?.close) {
+        transporter.close();
+      }
+      transporter = undefined;
+      transporterCredentialsKey = "";
+    }
 
     return {
       success: false,
